@@ -1,0 +1,132 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { supabaseServer } from "@/lib/supabase/server";
+
+export type Estado = { erro?: string; ok?: string } | undefined;
+
+const txt = (f: FormData, k: string) => {
+  const v = String(f.get(k) ?? "").trim();
+  return v === "" ? null : v;
+};
+const numero = (f: FormData, k: string) => {
+  const v = txt(f, k);
+  return v === null ? null : Number(v.replace(",", "."));
+};
+
+async function ctx() {
+  const supabase = await supabaseServer();
+  const { data } = await supabase.rpc("eu").maybeSingle<{ membro_id: number }>();
+  return { supabase, membroId: data?.membro_id ?? null };
+}
+
+function fim(projetoId: number, error: { message: string } | null, ok: string): Estado {
+  if (error) {
+    const sem = error.message.includes("row-level security") || error.message.includes("42501") || error.message.includes("permission");
+    return { erro: sem ? "Seu perfil não pode fazer essa alteração neste projeto." : error.message };
+  }
+  revalidatePath(`/projetos/${projetoId}`);
+  revalidatePath("/");
+  return { ok };
+}
+
+export async function adicionarRegistro(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase, membroId } = await ctx();
+  const titulo = txt(f, "titulo");
+  if (!titulo) return { erro: "Dê um título ao registro." };
+  const { error } = await supabase.from("projeto_registros").insert({
+    projeto_id: projetoId, tipo: txt(f, "tipo") ?? "nota", titulo, descricao: txt(f, "descricao"),
+    data_referencia: txt(f, "data") ?? undefined, autor_id: membroId,
+  });
+  return fim(projetoId, error, "Registro adicionado à carteira.");
+}
+
+export async function adicionarItemEscopo(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const titulo = txt(f, "titulo");
+  if (!titulo) return { erro: "Dê um nome à entrega ou macroetapa." };
+  const { error } = await supabase.from("escopo_itens").insert({
+    projeto_id: projetoId, titulo, tipo: txt(f, "tipo") ?? "entrega", pai_id: numero(f, "pai_id"),
+    prazo: txt(f, "prazo"), peso: numero(f, "peso") ?? 1, descricao: txt(f, "descricao"),
+    ordem: Date.now() % 1_000_000,
+  });
+  return fim(projetoId, error, "Item adicionado ao escopo.");
+}
+
+export async function mudarStatusItem(projetoId: number, itemId: number, f: FormData) {
+  const { supabase } = await ctx();
+  const status = txt(f, "status") ?? "nao_iniciado";
+  await supabase.from("escopo_itens").update({
+    status, concluido_em: status === "concluido" ? new Date().toISOString().slice(0, 10) : null,
+  }).eq("id", itemId);
+  revalidatePath(`/projetos/${projetoId}`);
+}
+
+export async function registrarDocumento(projetoId: number, titulo: string, caminho: string, tipo: string): Promise<Estado> {
+  const { supabase, membroId } = await ctx();
+  const { error } = await supabase.from("projeto_documentos").insert({
+    projeto_id: projetoId, titulo, storage_path: caminho, tipo, enviado_por: membroId,
+  });
+  if (error) await supabase.storage.from("projetos").remove([caminho]);
+  return fim(projetoId, error, "Documento anexado.");
+}
+
+export async function salvarLogo(projetoId: number, caminho: string): Promise<Estado> {
+  const { supabase } = await ctx();
+  const { data: antes } = await supabase.from("projetos").select("logo_path").eq("id", projetoId).maybeSingle();
+  const { error, count } = await supabase.from("projetos").update({ logo_path: caminho }, { count: "exact" }).eq("id", projetoId);
+  if (error || !count) {
+    await supabase.storage.from("projetos").remove([caminho]);
+    return { erro: "Só o gerente do projeto ou a diretoria podem trocar a logo." };
+  }
+  if (antes?.logo_path && antes.logo_path !== caminho) await supabase.storage.from("projetos").remove([antes.logo_path]);
+  return fim(projetoId, null, "Logo atualizada.");
+}
+
+export async function registrarAvaliacao(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase, membroId } = await ctx();
+  const valor = numero(f, "valor");
+  if (valor === null || Number.isNaN(valor)) return { erro: "Informe o valor da avaliação." };
+  const { error } = await supabase.from("avaliacoes_cs").insert({
+    projeto_id: projetoId, tipo: txt(f, "tipo"), etapa: txt(f, "etapa") ?? "final", valor,
+    observacao: txt(f, "observacao"), registrado_por: membroId,
+  });
+  return fim(projetoId, error, "Avaliação registrada.");
+}
+
+export async function atualizarIndicadores(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const { error, count } = await supabase.from("projetos").update({
+    idp: numero(f, "idp"), eficiencia_okr: numero(f, "eficiencia_okr"), eficiencia_por_membro: numero(f, "eficiencia_por_membro"),
+  }, { count: "exact" }).eq("id", projetoId);
+  if (!error && !count) return { erro: "Seu perfil não pode alterar os indicadores deste projeto." };
+  return fim(projetoId, error, "Indicadores atualizados.");
+}
+
+export async function mudarStatusProjeto(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const { error, count } = await supabase.from("projetos").update({ status: txt(f, "status") }, { count: "exact" }).eq("id", projetoId);
+  if (!error && !count) return { erro: "Seu perfil não pode mudar o status deste projeto." };
+  return fim(projetoId, error, "Status atualizado.");
+}
+
+export async function criarIndicador(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase, membroId } = await ctx();
+  const nome = txt(f, "nome");
+  if (!nome) return { erro: "Dê um nome ao indicador." };
+  const { error } = await supabase.from("indicadores_personalizados").insert({
+    projeto_id: projetoId, nome, unidade: txt(f, "unidade"), formula: txt(f, "formula"), meta: numero(f, "meta"),
+    periodicidade: txt(f, "periodicidade"), sentido: txt(f, "sentido") ?? "maior_melhor", criado_por: membroId,
+  });
+  return fim(projetoId, error, "Indicador criado.");
+}
+
+export async function registrarMedicao(projetoId: number, indicadorId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase, membroId } = await ctx();
+  const valor = numero(f, "valor");
+  if (valor === null || Number.isNaN(valor)) return { erro: "Informe o valor." };
+  const { error } = await supabase.from("indicador_medicoes").insert({
+    indicador_id: indicadorId, valor, referencia: txt(f, "referencia") ?? undefined, registrado_por: membroId,
+  });
+  return fim(projetoId, error, "Medição registrada.");
+}

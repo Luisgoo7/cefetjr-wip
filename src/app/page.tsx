@@ -1,69 +1,137 @@
-import Image from "next/image";
+import Link from "next/link";
+import { Topo } from "@/components/Topo";
+import { Regua, type ItemRegua } from "@/components/Regua";
+import { LogoProjeto } from "@/components/LogoProjeto";
+import { acessoTotal, exigirEu } from "@/lib/sessao";
+import { COR_STATUS, STATUS_PROJETO, num } from "@/lib/formato";
 
-export default function Home() {
+type Linha = {
+  projeto_id: number; nome: string; status: string | null; servico: string | null; inicio: string | null; termino: string | null;
+  interno: boolean; gerentes: string | null; cs: string | null; escopo_arquivo: string | null;
+  total_itens: number; concluidos: number; atrasados: number; avanco_pct: number | null; proximo_prazo: string | null;
+  nps_atual: number | null; csat_atual: number | null; ces_atual: number | null; idp: number | null;
+  total_registros: number; ultimo_registro_em: string | null; logo_path: string | null;
+};
+
+export default async function Painel({ searchParams }: { searchParams: Promise<{ status?: string; q?: string }> }) {
+  const { supabase, eu } = await exigirEu();
+  const { status, q } = await searchParams;
+
+  let consulta = supabase.from("painel_projetos").select("*").order("status").order("nome");
+  if (status) consulta = consulta.eq("status", status);
+  if (q) consulta = consulta.ilike("nome", `%${q}%`);
+  const { data: linhas = [] } = await consulta.returns<Linha[]>();
+  const ids = (linhas ?? []).map((l) => l.projeto_id);
+  const { data: itens = [] } = ids.length
+    ? await supabase.from("escopo_itens").select("id, projeto_id, titulo, prazo, status, tipo").in("projeto_id", ids)
+    : { data: [] };
+  const porProjeto = new Map<number, ItemRegua[]>();
+  (itens ?? []).forEach((i: ItemRegua & { projeto_id: number }) => porProjeto.set(i.projeto_id, [...(porProjeto.get(i.projeto_id) ?? []), i]));
+
+  const L = linhas ?? [];
+  // logos dos clientes (bucket privado → URLs assinadas em lote)
+  const comLogo = L.filter((l) => l.logo_path);
+  const logos = new Map<number, string>();
+  if (comLogo.length) {
+    const { data: urls } = await supabase.storage.from("projetos").createSignedUrls(comLogo.map((l) => l.logo_path!), 3600);
+    (urls ?? []).forEach((u, i) => u.signedUrl && logos.set(comLogo[i].projeto_id, u.signedUrl));
+  }
+  const media = (k: "nps_atual" | "csat_atual") => {
+    const v = L.map((l) => l[k]).filter((x): x is number => x !== null);
+    return v.length ? v.reduce((a, b) => a + Number(b), 0) / v.length : null;
+  };
+  const total = acessoTotal(eu.papel);
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <>
+      <Topo eu={eu} />
+      <main className="max-w-7xl mx-auto px-5 py-8">
+        <section className="escuro relative overflow-hidden bg-tinta text-white rounded-[24px] p-6 md:p-8">
+          <div aria-hidden className="absolute -right-24 -top-32 w-96 h-96 rounded-full bg-turquesa/15 blur-3xl" />
+          <div className="relative flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <span className="selo">{total ? "Visão completa · todos os projetos" : eu.papel === "cs" ? "Projetos em que você é CS" : "Projetos em que você é gerente"}</span>
+              <h1 className="titulo text-4xl md:text-5xl mt-4">
+                {total ? <>Todos os projetos, <span className="destaque">num só lugar.</span></> : <>Seus <span className="destaque">projetos.</span></>}
+              </h1>
+            </div>
+            <form className="w-full sm:w-72">
+              <input name="q" defaultValue={q} placeholder="Buscar projeto" aria-label="Buscar projeto"
+                className="!bg-white/10 !border-white/20 !text-white placeholder:!text-white/50" />
+            </form>
+          </div>
+
+          {total && (
+            <dl className="relative mt-8 grid grid-cols-2 md:grid-cols-5 gap-px bg-white/10 rounded-[16px] overflow-hidden">
+              {[
+                ["Em andamento", L.filter((l) => l.status === "Em andamento").length],
+                ["Entregas atrasadas", L.reduce((a, l) => a + Number(l.atrasados ?? 0), 0)],
+                ["Sem escopo anexado", L.filter((l) => l.status === "Em andamento" && !l.escopo_arquivo).length],
+                ["NPS médio", num(media("nps_atual"), 1)],
+                ["C-SAT médio", num(media("csat_atual"), 1)],
+              ].map(([rotulo, valor]) => (
+                <div key={rotulo as string} className="p-4 bg-tinta">
+                  <dt className="rotulo !text-white/60">{rotulo}</dt>
+                  <dd className="titulo text-3xl mt-1 text-turquesa">{valor}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </section>
+
+        <nav className="mt-6 flex flex-wrap gap-2 text-sm" aria-label="Filtrar por status">
+          <Link href="/" className={`px-3 py-1 rounded-full border ${!status ? "bg-petroleo text-white border-petroleo" : "border-linha bg-folha"}`}>Todos</Link>
+          {STATUS_PROJETO.map((s) => (
+            <Link key={s} href={`/?status=${encodeURIComponent(s)}`}
+              className={`px-3 py-1 rounded-full border ${status === s ? "bg-petroleo text-white border-petroleo" : "border-linha bg-folha"}`}>{s}</Link>
+          ))}
+        </nav>
+
+        {L.length === 0 && (
+          <p className="cartao mt-4 p-8 text-center text-grafite">
+            {q || status ? "Nenhum projeto com esse filtro." : "Você ainda não está em nenhum projeto. Quando a diretoria te colocar como gerente ou CS, ele aparece aqui."}
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+        )}
+        <ul className="mt-5 grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
+          {L.map((l) => (
+            <li key={l.projeto_id}>
+              <Link href={`/projetos/${l.projeto_id}`}
+                className="group cartao !rounded-[20px] overflow-hidden flex flex-col h-full hover:border-traco hover:shadow-[0_12px_32px_-16px_rgb(0_24_30/0.35)] transition">
+                <div className="relative">
+                  <LogoProjeto url={logos.get(l.projeto_id) ?? null} nome={l.nome}
+                    className="h-40 w-full !border-0 !border-b !border-linha text-[1.4rem]" />
+                  <span className={`absolute top-3 left-3 text-xs font-semibold px-2.5 py-1 rounded-full shadow-sm ${COR_STATUS[l.status ?? ""] ?? "bg-linha"}`}>
+                    {l.status ?? "sem status"}
+                  </span>
+                  {l.interno && <span className="absolute top-3 right-3 selo !bg-tinta/80">interno</span>}
+                </div>
+                <div className="p-5 flex flex-col gap-4 flex-1">
+                  <div className="min-w-0">
+                    <h2 className="titulo text-xl leading-tight group-hover:text-traco transition-colors">{l.nome}</h2>
+                    <p className="text-sm text-grafite mt-1 line-clamp-1">{l.servico ?? "serviço não informado"}</p>
+                  </div>
+                  <div>
+                    <Regua compacta itens={porProjeto.get(l.projeto_id) ?? []} inicio={l.inicio} termino={l.termino} avanco={l.avanco_pct} />
+                    <p className="rotulo mt-1.5">
+                      {l.total_itens ? `${num(l.avanco_pct)}% · ${l.concluidos}/${l.total_itens} entregas` : "escopo não estruturado"}
+                      {Number(l.atrasados) > 0 && <span className="!text-[#8a6200]"> · {l.atrasados} atrasada(s)</span>}
+                    </p>
+                  </div>
+                  <dl className="mt-auto pt-4 border-t border-linha grid grid-cols-[1fr_auto_auto] gap-4 items-end">
+                    <div className="min-w-0">
+                      <dt className="rotulo">Gerente</dt>
+                      <dd className="text-sm font-medium truncate">{l.gerentes?.split(",")[0] ?? "—"}</dd>
+                    </div>
+                    {[["NPS", l.nps_atual], ["C-SAT", l.csat_atual]].map(([k, v]) => (
+                      <div key={k as string} className="text-right"><dt className="rotulo">{k}</dt><dd className="font-semibold tabular-nums">{num(v as number, 1)}</dd></div>
+                    ))}
+                  </dl>
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
       </main>
-    </div>
+    </>
   );
 }

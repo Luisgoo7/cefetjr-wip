@@ -1,0 +1,322 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Topo } from "@/components/Topo";
+import { Regua } from "@/components/Regua";
+import { FormAcao } from "@/components/FormAcao";
+import { UploadDocumento } from "@/components/UploadDocumento";
+import { UploadLogo } from "@/components/UploadLogo";
+import { LogoProjeto } from "@/components/LogoProjeto";
+import { acessoTotal, exigirEu } from "@/lib/sessao";
+import { COR_STATUS, STATUS_PROJETO, data, dataHora, num } from "@/lib/formato";
+import {
+  adicionarItemEscopo, adicionarRegistro, atualizarIndicadores, criarIndicador,
+  mudarStatusItem, mudarStatusProjeto, registrarAvaliacao, registrarMedicao,
+} from "./actions";
+
+type Item = { id: number; pai_id: number | null; tipo: string; titulo: string; prazo: string | null; status: string; peso: number; descricao: string | null };
+
+const STATUS_ITEM: Record<string, string> = {
+  nao_iniciado: "Não iniciado", em_andamento: "Em andamento", concluido: "Concluído", atrasado: "Atrasado", cancelado: "Cancelado",
+};
+const FUNCAO: Record<string, string> = { gerente: "Gerente", cs: "CS", consultor: "Consultor", de_mentor: "DE mentor", orientador: "Orientador" };
+const TIPO_REG: Record<string, string> = {
+  nota: "Nota", reuniao: "Reunião", entrega: "Entrega", feedback_cliente: "Feedback do cliente", risco: "Risco", outro: "Outro",
+  alteracao: "Alteração", equipe: "Equipe", avaliacao: "Avaliação", indicador: "Indicador", criacao: "Cadastro",
+  documento: "Documento", escopo: "Escopo",
+};
+const MARCA_REG: Record<string, string> = {
+  risco: "bg-erro", feedback_cliente: "bg-ok", avaliacao: "bg-ok", reuniao: "bg-traco", entrega: "bg-traco",
+  documento: "bg-tinta", escopo: "bg-tinta", alteracao: "bg-sinal",
+};
+
+export default async function Projeto({ params }: { params: Promise<{ id: string }> }) {
+  const { id: idTxt } = await params;
+  const id = Number(idTxt);
+  const { supabase, eu } = await exigirEu();
+
+  const [{ data: p }, { data: equipe }, { data: itens }, { data: docs }, { data: avaliacoes }, { data: indicadores }, { data: registros }] =
+    await Promise.all([
+      supabase.from("painel_projetos").select("*").eq("projeto_id", id).maybeSingle(),
+      supabase.from("projeto_membros").select("funcao, membro_id, membros(nome)").eq("projeto_id", id),
+      supabase.from("escopo_itens").select("*").eq("projeto_id", id).order("ordem"),
+      supabase.from("projeto_documentos").select("*, membros(nome)").eq("projeto_id", id).order("enviado_em", { ascending: false }),
+      supabase.from("avaliacoes_cs").select("*").eq("projeto_id", id).order("registrado_em", { ascending: false }),
+      supabase.from("indicadores_personalizados").select("*, indicador_medicoes(valor, referencia)").eq("projeto_id", id).order("created_at"),
+      supabase.from("projeto_registros").select("*, membros(nome)").eq("projeto_id", id).order("criado_em", { ascending: false }).limit(200),
+    ]);
+  if (!p) notFound();
+
+  const { data: proj } = await supabase.from("projetos").select("pipefy_pipe_id").eq("id", id).maybeSingle();
+  const meu = (f: string) => (equipe ?? []).some((e) => e.membro_id === eu.membro_id && e.funcao === f);
+  const total = acessoTotal(eu.papel);
+  const ehGerente = total || (eu.papel === "gerente" && meu("gerente"));
+  const ehCS = total || (eu.papel === "cs" && meu("cs"));
+
+  const links = new Map<number, string>();
+  await Promise.all((docs ?? []).map(async (d) => {
+    const { data: s } = await supabase.storage.from("projetos").createSignedUrl(d.storage_path, 3600);
+    if (s?.signedUrl) links.set(d.id, s.signedUrl);
+  }));
+  const escopoAtual = (docs ?? []).find((d) => d.tipo === "escopo" && d.atual);
+  const logoUrl = p.logo_path
+    ? (await supabase.storage.from("projetos").createSignedUrl(p.logo_path, 3600)).data?.signedUrl ?? null
+    : null;
+
+  const lista = (itens ?? []) as Item[];
+  const macros = lista.filter((i) => i.tipo === "macroetapa");
+  const soltas = lista.filter((i) => i.tipo === "entrega" && !i.pai_id);
+  const filhos = (m: number) => lista.filter((i) => i.pai_id === m);
+  const porFuncao = (["gerente", "cs", "consultor", "de_mentor", "orientador"] as const)
+    .map((f) => [f, (equipe ?? []).filter((e) => e.funcao === f).map((e) => (e.membros as unknown as { nome: string })?.nome)] as const)
+    .filter(([, n]) => n.length);
+
+  const LinhaItem = ({ i }: { i: Item }) => (
+    <li className="flex items-center gap-3 py-2 border-t border-linha first:border-t-0">
+      <span className={`w-2.5 h-2.5 rotate-45 shrink-0 border-2 ${i.status === "concluido" ? "bg-ok border-ok" : i.status === "atrasado" || (i.prazo && i.status !== "concluido" && i.status !== "cancelado" && new Date(i.prazo) < new Date()) ? "border-sinal" : "border-traco"}`} />
+      <span className="flex-1 min-w-0">
+        <span className={`block truncate ${i.status === "cancelado" ? "line-through text-grafite" : ""}`}>{i.titulo}</span>
+        <span className="rotulo">prazo {data(i.prazo)}{Number(i.peso) !== 1 ? ` · peso ${i.peso}` : ""}</span>
+      </span>
+      {ehGerente ? (
+        <form action={mudarStatusItem.bind(null, id, i.id)} className="flex gap-1">
+          <select name="status" defaultValue={i.status} aria-label={`Status de ${i.titulo}`} className="!w-36 !py-1 text-sm">
+            {Object.entries(STATUS_ITEM).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          <button className="btn-linha btn !px-2 !py-1">ok</button>
+        </form>
+      ) : (
+        <span className="text-sm text-grafite">{STATUS_ITEM[i.status]}</span>
+      )}
+    </li>
+  );
+
+  return (
+    <>
+      <Topo eu={eu} />
+      <main className="max-w-7xl mx-auto px-5 py-8 space-y-6">
+        <Link href="/" className="rotulo hover:!text-tinta">← todos os projetos</Link>
+
+        {/* cabeçalho */}
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0 flex gap-5 items-start">
+            <div className="shrink-0 space-y-2">
+              <LogoProjeto url={logoUrl} nome={p.nome} className="w-28 h-28 rounded-[20px]" />
+            </div>
+            <div className="min-w-0">
+            <p className="rotulo">{p.servico ?? "serviço não informado"}{p.interno ? " · projeto interno" : ""}</p>
+            <h1 className="titulo text-4xl md:text-5xl mt-1">{p.nome}</h1>
+            <p className="text-grafite mt-2 text-sm">
+              {data(p.inicio)} → {data(p.termino)} · previsto {num(p.total_previsto)} · executado {num(p.total_executado)}
+              {proj?.pipefy_pipe_id && (
+                <> · <a className="text-traco underline-offset-4 hover:underline" href={`https://app.pipefy.com/pipes/${proj.pipefy_pipe_id}`} target="_blank" rel="noreferrer">abrir no Pipefy ↗</a></>
+              )}
+            </p>
+            {ehGerente && <div className="mt-3"><UploadLogo projetoId={id} temLogo={!!p.logo_path} /></div>}
+            </div>
+          </div>
+          <div className="text-right">
+            <span className={`inline-block text-sm px-3 py-1 rounded ${COR_STATUS[p.status ?? ""] ?? "bg-linha"}`}>{p.status ?? "sem status"}</span>
+            {ehGerente && (
+              <FormAcao acao={mudarStatusProjeto.bind(null, id)} botao="Mudar status" limpar={false} className="mt-2 flex flex-col items-end">
+                <select name="status" defaultValue={p.status ?? ""} aria-label="Status do projeto" className="!w-44">
+                  {STATUS_PROJETO.map((s) => <option key={s}>{s}</option>)}
+                </select>
+              </FormAcao>
+            )}
+          </div>
+        </header>
+
+        {/* equipe */}
+        <section className="flex flex-wrap gap-x-8 gap-y-2">
+          {porFuncao.map(([f, nomes]) => (
+            <div key={f}><p className="rotulo">{FUNCAO[f]}</p><p className="text-sm">{nomes.join(", ")}</p></div>
+          ))}
+        </section>
+
+        {/* indicadores */}
+        <section className="cartao grid grid-cols-3 md:grid-cols-6 divide-x divide-linha">
+          {[["NPS", p.nps_atual], ["C-SAT", p.csat_atual], ["CES", p.ces_atual], ["IDP", p.idp], ["Efic. OKR", p.eficiencia_okr], ["Efic./membro", p.eficiencia_por_membro]].map(([k, v]) => (
+            <div key={k as string} className="p-4"><p className="rotulo">{k}</p><p className="titulo text-2xl font-bold mt-1">{num(v as number, 2)}</p></div>
+          ))}
+        </section>
+
+        {/* escopo */}
+        <section className="cartao p-5">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="titulo text-2xl font-bold">Escopo</h2>
+            <p className="rotulo">
+              {p.total_itens ? `${num(p.avanco_pct)}% concluído · ${p.concluidos}/${p.total_itens} entregas` : "sem entregas cadastradas"}
+              {Number(p.atrasados) > 0 && ` · ${p.atrasados} atrasada(s)`}
+            </p>
+          </div>
+          <div className="mt-6 mb-2"><Regua itens={lista} inicio={p.inicio} termino={p.termino} avanco={p.avanco_pct} /></div>
+          <div className="flex justify-between rotulo"><span>{data(p.inicio)}</span><span>{data(p.termino)}</span></div>
+
+          <div className="mt-5 grid lg:grid-cols-[minmax(0,1fr)_20rem] gap-6">
+            <div>
+              {macros.map((m) => (
+                <div key={m.id} className="mb-4">
+                  <h3 className="font-semibold flex items-baseline gap-2">{m.titulo}<span className="rotulo">macroetapa</span></h3>
+                  <ul>{filhos(m.id).map((i) => <LinhaItem key={i.id} i={i} />)}</ul>
+                  {!filhos(m.id).length && <p className="text-sm text-grafite">Sem entregas nesta macroetapa.</p>}
+                </div>
+              ))}
+              {soltas.length > 0 && <ul>{soltas.map((i) => <LinhaItem key={i.id} i={i} />)}</ul>}
+              {!lista.length && <p className="text-sm text-grafite">{ehGerente ? "Anexe o escopo e quebre-o em macroetapas e entregas ao lado — é isso que desenha a régua." : "O gerente ainda não estruturou o escopo."}</p>}
+            </div>
+
+            <aside className="space-y-5">
+              <div>
+                <p className="rotulo mb-1">Documento de escopo</p>
+                {escopoAtual ? (
+                  <a href={links.get(escopoAtual.id)} target="_blank" rel="noreferrer" className="block border border-linha rounded-[12px] p-3 hover:border-traco">
+                    <span className="font-semibold block">{escopoAtual.titulo}</span>
+                    <span className="rotulo">v{escopoAtual.versao} · {dataHora(escopoAtual.enviado_em)}</span>
+                  </a>
+                ) : <p className="text-sm text-grafite">Nenhum escopo anexado.</p>}
+              </div>
+              {ehGerente && <UploadDocumento projetoId={id} />}
+              {ehGerente && (
+                <FormAcao acao={adicionarItemEscopo.bind(null, id)} botao="Adicionar ao escopo" className="space-y-2 border-t border-linha pt-4">
+                  <p className="rotulo">Nova entrega / macroetapa</p>
+                  <input name="titulo" placeholder="Ex.: Mapa de processos AS-IS" aria-label="Título" />
+                  <div className="grid grid-cols-2 gap-2">
+                    <select name="tipo" aria-label="Tipo" defaultValue="entrega"><option value="entrega">Entrega</option><option value="macroetapa">Macroetapa</option></select>
+                    <input name="prazo" type="date" aria-label="Prazo" />
+                  </div>
+                  <div className="grid grid-cols-[1fr_5rem] gap-2">
+                    <select name="pai_id" aria-label="Dentro da macroetapa" defaultValue="">
+                      <option value="">Sem macroetapa</option>
+                      {macros.map((m) => <option key={m.id} value={m.id}>{m.titulo}</option>)}
+                    </select>
+                    <input name="peso" type="number" min="0.1" step="0.1" defaultValue="1" aria-label="Peso" title="Peso no % de avanço" />
+                  </div>
+                </FormAcao>
+              )}
+            </aside>
+          </div>
+        </section>
+
+        <div className="grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-6">
+          {/* carteira */}
+          <section className="cartao p-5">
+            <h2 className="titulo text-2xl font-bold">Carteira do projeto</h2>
+            <p className="text-sm text-grafite">Tudo o que aconteceu no projeto, do mais recente ao mais antigo.</p>
+            {(ehGerente || ehCS) && (
+              <FormAcao acao={adicionarRegistro.bind(null, id)} botao="Registrar" className="mt-4 space-y-2">
+                <div className="grid sm:grid-cols-[10rem_1fr_9rem] gap-2">
+                  <select name="tipo" aria-label="Tipo de registro" defaultValue="nota">
+                    {["nota", "reuniao", "entrega", "feedback_cliente", "risco", "outro"].map((t) => <option key={t} value={t}>{TIPO_REG[t]}</option>)}
+                  </select>
+                  <input name="titulo" placeholder="O que aconteceu?" aria-label="Título do registro" />
+                  <input name="data" type="date" aria-label="Data" />
+                </div>
+                <textarea name="descricao" rows={2} placeholder="Detalhes (opcional)" aria-label="Detalhes" />
+              </FormAcao>
+            )}
+            <ol className="mt-5 relative border-l border-linha ml-1.5">
+              {(registros ?? []).map((r) => (
+                <li key={r.id} className="pl-5 pb-4 relative">
+                  <span className={`absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full ${MARCA_REG[r.tipo] ?? "bg-grafite"}`} />
+                  <p className="rotulo">{TIPO_REG[r.tipo] ?? r.tipo} · {dataHora(r.criado_em)}{r.membros?.nome ? ` · ${r.membros.nome}` : r.origem === "planilha" ? " · planilha" : ""}</p>
+                  <p className="text-sm font-medium">{r.titulo}</p>
+                  {r.descricao && <p className="text-sm text-grafite whitespace-pre-line">{r.descricao}</p>}
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <div className="space-y-6">
+            {/* satisfação */}
+            <section className="cartao p-5">
+              <h2 className="titulo text-xl font-bold">Satisfação do cliente</h2>
+              <ul className="mt-3 text-sm divide-y divide-linha">
+                {(avaliacoes ?? []).map((a) => (
+                  <li key={a.id} className="py-1.5 flex justify-between gap-2">
+                    <span>{String(a.tipo).toUpperCase()} <span className="rotulo">{a.etapa}{a.origem === "planilha" ? " · planilha" : ""}</span></span>
+                    <span className="font-semibold tabular-nums">{num(a.valor, 2)}</span>
+                  </li>
+                ))}
+                {!avaliacoes?.length && <li className="py-1.5 text-grafite">Nenhuma avaliação registrada.</li>}
+              </ul>
+              {ehCS && (
+                <FormAcao acao={registrarAvaliacao.bind(null, id)} botao="Registrar avaliação" className="mt-4 space-y-2">
+                  <div className="grid grid-cols-3 gap-2">
+                    <select name="tipo" aria-label="Indicador"><option value="nps">NPS</option><option value="csat">C-SAT</option><option value="ces">CES</option></select>
+                    <select name="etapa" aria-label="Etapa"><option value="intermediaria">Intermediária</option><option value="final">Final</option></select>
+                    <input name="valor" inputMode="decimal" placeholder="Valor" aria-label="Valor" />
+                  </div>
+                  <input name="observacao" placeholder="Observação (opcional)" aria-label="Observação" />
+                </FormAcao>
+              )}
+              {ehCS && (
+                <FormAcao acao={atualizarIndicadores.bind(null, id)} botao="Salvar IDP / OKR" limpar={false} className="mt-4 border-t border-linha pt-4">
+                  <div className="grid grid-cols-3 gap-2">
+                    <label><span className="rotulo">IDP</span><input name="idp" defaultValue={p.idp ?? ""} inputMode="decimal" /></label>
+                    <label><span className="rotulo">Efic. OKR</span><input name="eficiencia_okr" defaultValue={p.eficiencia_okr ?? ""} inputMode="decimal" /></label>
+                    <label><span className="rotulo">Efic./membro</span><input name="eficiencia_por_membro" defaultValue={p.eficiencia_por_membro ?? ""} inputMode="decimal" /></label>
+                  </div>
+                </FormAcao>
+              )}
+            </section>
+
+            {/* indicadores personalizados */}
+            <section className="cartao p-5">
+              <h2 className="titulo text-xl font-bold">Indicadores do projeto</h2>
+              <ul className="mt-3 space-y-3">
+                {(indicadores ?? []).map((ind) => {
+                  const meds = [...(ind.indicador_medicoes ?? [])].sort((a: { referencia: string }, b: { referencia: string }) => b.referencia.localeCompare(a.referencia));
+                  return (
+                    <li key={ind.id} className="border border-linha rounded-[12px] p-3">
+                      <div className="flex justify-between gap-2">
+                        <span className="font-semibold">{ind.nome}</span>
+                        <span className="font-semibold tabular-nums">{meds[0] ? num(meds[0].valor, 2) : "—"}{ind.unidade ? ` ${ind.unidade}` : ""}</span>
+                      </div>
+                      <p className="rotulo">{ind.meta !== null ? `meta ${num(ind.meta, 2)} · ` : ""}{ind.sentido === "menor_melhor" ? "menor é melhor" : "maior é melhor"}{ind.periodicidade ? ` · ${ind.periodicidade}` : ""}</p>
+                      {ind.formula && <p className="text-xs text-grafite mt-1">{ind.formula}</p>}
+                      {(ehGerente || ehCS) && (
+                        <FormAcao acao={registrarMedicao.bind(null, id, ind.id)} botao="Medir" className="mt-2 grid grid-cols-2 gap-2">
+                          <input name="valor" inputMode="decimal" placeholder="Valor" aria-label={`Medição de ${ind.nome}`} />
+                          <input name="referencia" type="date" aria-label="Referência" />
+                        </FormAcao>
+                      )}
+                    </li>
+                  );
+                })}
+                {!indicadores?.length && <li className="text-sm text-grafite">Nenhum indicador personalizado.</li>}
+              </ul>
+              {(ehGerente || ehCS) && (
+                <FormAcao acao={criarIndicador.bind(null, id)} botao="Criar indicador" className="mt-4 space-y-2 border-t border-linha pt-4">
+                  <div className="grid grid-cols-[1fr_5rem] gap-2">
+                    <input name="nome" placeholder="Nome do indicador" aria-label="Nome do indicador" />
+                    <input name="unidade" placeholder="%, R$…" aria-label="Unidade" />
+                  </div>
+                  <input name="formula" placeholder="Como calcular (opcional)" aria-label="Fórmula" />
+                  <div className="grid grid-cols-3 gap-2">
+                    <input name="meta" inputMode="decimal" placeholder="Meta" aria-label="Meta" />
+                    <input name="periodicidade" placeholder="Mensal…" aria-label="Periodicidade" />
+                    <select name="sentido" aria-label="Sentido"><option value="maior_melhor">↑ melhor</option><option value="menor_melhor">↓ melhor</option><option value="neutro">neutro</option></select>
+                  </div>
+                </FormAcao>
+              )}
+            </section>
+
+            {/* documentos */}
+            <section className="cartao p-5">
+              <h2 className="titulo text-xl font-bold">Documentos</h2>
+              <ul className="mt-3 text-sm divide-y divide-linha">
+                {(docs ?? []).map((d) => (
+                  <li key={d.id} className="py-2 flex justify-between gap-2">
+                    <a href={links.get(d.id)} target="_blank" rel="noreferrer" className="hover:underline underline-offset-4 truncate">{d.titulo}</a>
+                    <span className="rotulo shrink-0">{d.tipo} v{d.versao}{d.atual ? "" : " · antiga"}</span>
+                  </li>
+                ))}
+                {!docs?.length && <li className="py-2 text-grafite">Nenhum documento.</li>}
+              </ul>
+            </section>
+          </div>
+        </div>
+      </main>
+    </>
+  );
+}

@@ -1,26 +1,84 @@
 @import "tailwindcss";
 
+/* Identidade CEFET Jr. (cefetjr.com): petróleo escuro, turquesa, creme; Inter + destaque em itálico serifado. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --tinta: #00181e;      /* petróleo escuro — fundos escuros e texto */
+  --petroleo: #00363a;   /* botões */
+  --papel: #fcfaf4;      /* fundo creme */
+  --folha: #ffffff;
+  --grafite: #45595e;
+  --linha: #d8e9e8;
+  --traco: #1da09a;      /* turquesa sobre fundo claro */
+  --turquesa: #45c1b4;   /* turquesa sobre fundo escuro */
+  --traco-claro: #daf5f3;
+  --sinal: #d99a00;
+  --ok: #1da09a;
+  --erro: #c0392b;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-tinta: var(--tinta);
+  --color-petroleo: var(--petroleo);
+  --color-papel: var(--papel);
+  --color-folha: var(--folha);
+  --color-grafite: var(--grafite);
+  --color-linha: var(--linha);
+  --color-traco: var(--traco);
+  --color-turquesa: var(--turquesa);
+  --color-traco-claro: var(--traco-claro);
+  --color-sinal: var(--sinal);
+  --color-ok: var(--ok);
+  --color-erro: var(--erro);
+  --font-sans: var(--font-inter);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+html { background: var(--papel); color: var(--tinta); }
+body { font-family: var(--font-inter), "Segoe UI", system-ui, sans-serif; }
+
+.titulo { font-weight: 700; letter-spacing: -0.025em; }
+/* destaque no estilo do site: itálico serifado em turquesa ("mais método.") */
+.destaque { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 400; color: var(--traco); letter-spacing: 0; }
+.bg-tinta .destaque, .escuro .destaque { color: var(--turquesa); }
+
+.rotulo {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--grafite);
+}
+.selo {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  border: 1px solid rgb(255 255 255 / 0.18); background: rgb(255 255 255 / 0.06);
+  border-radius: 999px; padding: 0.35rem 0.8rem;
+  font-size: 0.68rem; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: #fff;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+:focus-visible { outline: 2px solid var(--traco); outline-offset: 2px; }
+
+input, select, textarea {
+  border: 1px solid var(--linha);
+  background: var(--folha);
+  border-radius: 10px;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.9rem;
+  width: 100%;
+}
+input:focus, select:focus, textarea:focus { border-color: var(--traco); outline: none; box-shadow: 0 0 0 3px var(--traco-claro); }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 0.4rem;
+  background: var(--petroleo); color: #fff; border-radius: 10px;
+  padding: 0.55rem 1rem; font-size: 0.85rem; font-weight: 700; cursor: pointer;
+  transition: background 0.15s;
+}
+.btn:hover { background: var(--tinta); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-linha { background: transparent; color: var(--tinta); border: 1px solid var(--linha); }
+.btn-linha:hover { background: var(--folha); border-color: var(--petroleo); }
+
+.cartao { background: var(--folha); border: 1px solid var(--linha); border-radius: 16px; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
 }
