@@ -6,6 +6,7 @@ import { FormAcao } from "@/components/FormAcao";
 import { UploadDocumento } from "@/components/UploadDocumento";
 import { UploadLogo } from "@/components/UploadLogo";
 import { LogoProjeto } from "@/components/LogoProjeto";
+import { AbaOkrs } from "./AbaOkrs";
 import { acessoTotal, exigirEu } from "@/lib/sessao";
 import { COR_STATUS, STATUS_PROJETO, data, dataHora, num } from "@/lib/formato";
 import {
@@ -29,8 +30,11 @@ const MARCA_REG: Record<string, string> = {
   documento: "bg-tinta", escopo: "bg-tinta", alteracao: "bg-sinal",
 };
 
-export default async function Projeto({ params }: { params: Promise<{ id: string }> }) {
+export default async function Projeto({ params, searchParams }: {
+  params: Promise<{ id: string }>; searchParams: Promise<{ aba?: string }>;
+}) {
   const { id: idTxt } = await params;
+  const aba = (await searchParams).aba === "okrs" ? "okrs" : "geral";
   const id = Number(idTxt);
   const { supabase, eu } = await exigirEu();
 
@@ -140,6 +144,20 @@ export default async function Projeto({ params }: { params: Promise<{ id: string
           ))}
         </section>
 
+        {/* abas */}
+        <nav className="flex gap-1 border-b border-linha" aria-label="Seções do projeto">
+          {[["geral", "Visão geral"], ["okrs", "OKRs"]].map(([k, rot]) => (
+            <Link key={k} href={k === "geral" ? `/projetos/${id}` : `/projetos/${id}?aba=${k}`}
+              aria-current={aba === k ? "page" : undefined}
+              className={`px-4 py-2.5 -mb-px border-b-2 text-sm font-semibold ${aba === k ? "border-traco text-tinta" : "border-transparent text-grafite hover:text-tinta"}`}>
+              {rot}{k === "okrs" && <span className="ml-2 text-[0.65rem] align-middle rounded-full bg-traco-claro text-traco px-1.5 py-0.5">XP</span>}
+            </Link>
+          ))}
+        </nav>
+
+        {aba === "okrs" ? (
+          <AbaOkrs supabase={supabase} projetoId={id} podeEditar={ehGerente} podeCheckin={ehGerente || ehCS} />
+        ) : (<>
         {/* escopo */}
         <section className="cartao p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -316,6 +334,7 @@ export default async function Projeto({ params }: { params: Promise<{ id: string
             </section>
           </div>
         </div>
+        </>)}
       </main>
     </>
   );

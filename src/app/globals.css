@@ -79,6 +79,12 @@ input:focus, select:focus, textarea:focus { border-color: var(--traco); outline:
 
 .cartao { background: var(--folha); border: 1px solid var(--linha); border-radius: 16px; }
 
+/* OKRs: barras e anéis "enchem" ao abrir a aba */
+@keyframes encher { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes anel { from { stroke-dashoffset: var(--c); } }
+.barra-encher { transform-origin: left; animation: encher 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.anel-encher { animation: anel 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }

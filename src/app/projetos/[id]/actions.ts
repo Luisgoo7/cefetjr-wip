@@ -83,6 +83,41 @@ export async function salvarLogo(projetoId: number, caminho: string): Promise<Es
   return fim(projetoId, null, "Logo atualizada.");
 }
 
+export async function criarObjetivo(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase, membroId } = await ctx();
+  const titulo = txt(f, "titulo");
+  if (!titulo) return { erro: "Escreva o objetivo." };
+  const { error } = await supabase.from("okr_objetivos").insert({
+    projeto_id: projetoId, titulo, descricao: txt(f, "descricao"), periodo: txt(f, "periodo"), criado_por: membroId,
+  });
+  return fim(projetoId, error, "Objetivo criado. Agora adicione os resultados-chave.");
+}
+
+export async function criarKR(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const titulo = txt(f, "titulo");
+  const meta = numero(f, "meta");
+  const inicial = numero(f, "valor_inicial") ?? 0;
+  if (!titulo) return { erro: "Descreva o resultado-chave." };
+  if (meta === null || Number.isNaN(meta)) return { erro: "Informe a meta." };
+  if (meta === inicial) return { erro: "A meta precisa ser diferente do valor inicial." };
+  const { error } = await supabase.from("okr_krs").insert({
+    objetivo_id: numero(f, "objetivo_id"), projeto_id: projetoId, titulo, unidade: txt(f, "unidade"),
+    valor_inicial: inicial, meta, peso: numero(f, "peso") ?? 1, prazo: txt(f, "prazo"),
+  });
+  return fim(projetoId, error, "Resultado-chave adicionado.");
+}
+
+export async function fazerCheckin(projetoId: number, krId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase, membroId } = await ctx();
+  const valor = numero(f, "valor");
+  if (valor === null || Number.isNaN(valor)) return { erro: "Informe o valor atual." };
+  const { error } = await supabase.from("okr_checkins").insert({
+    kr_id: krId, valor, comentario: txt(f, "comentario"), confianca: numero(f, "confianca"), registrado_por: membroId,
+  });
+  return fim(projetoId, error, "Check-in feito! +10 XP");
+}
+
 export async function registrarAvaliacao(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
   const { supabase, membroId } = await ctx();
   const valor = numero(f, "valor");
