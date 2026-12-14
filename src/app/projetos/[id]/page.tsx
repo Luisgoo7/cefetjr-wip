@@ -14,10 +14,10 @@ import { acessoTotal, exigirEu } from "@/lib/sessao";
 import { COR_STATUS, STATUS_PROJETO, data, dataHora, num } from "@/lib/formato";
 import {
   adicionarItemEscopo, adicionarRegistro, atualizarIndicadores, criarIndicador,
-  mudarStatusItem, mudarStatusProjeto, registrarAvaliacao, registrarMedicao,
+  mudarStatusItem, mudarStatusProjeto, registrarAvaliacao, registrarMedicao, salvarDriveEtapa, salvarDriveProjeto,
 } from "./actions";
 
-type Item = { id: number; pai_id: number | null; tipo: string; titulo: string; prazo: string | null; status: string; peso: number; descricao: string | null; origem?: string; pipefy_url?: string | null };
+type Item = { drive_url?: string | null; id: number; pai_id: number | null; tipo: string; titulo: string; prazo: string | null; status: string; peso: number; descricao: string | null; origem?: string; pipefy_url?: string | null };
 
 const STATUS_ITEM: Record<string, string> = {
   nao_iniciado: "Não iniciado", em_andamento: "Em andamento", concluido: "Concluído", atrasado: "Atrasado", cancelado: "Cancelado",
@@ -54,7 +54,7 @@ export default async function Projeto({ params, searchParams }: {
     ]);
   if (!p) notFound();
 
-  const { data: proj } = await supabase.from("projetos").select("pipefy_pipe_id, pipefy_sincronizado_em").eq("id", id).maybeSingle();
+  const { data: proj } = await supabase.from("projetos").select("pipefy_pipe_id, pipefy_sincronizado_em, drive_url").eq("id", id).maybeSingle();
   const meu = (f: string) => (equipe ?? []).some((e) => e.membro_id === eu.membro_id && e.funcao === f);
   const total = acessoTotal(eu.papel);
   const ehGerente = total || (eu.papel === "gerente" && meu("gerente"));
@@ -137,7 +137,22 @@ export default async function Projeto({ params, searchParams }: {
                 <> · <a className="text-traco underline-offset-4 hover:underline" href={`https://app.pipefy.com/pipes/${proj.pipefy_pipe_id}`} target="_blank" rel="noreferrer">abrir no Pipefy ↗</a>{proj.pipefy_sincronizado_em && <span className="text-grafite"> (sincronizado {dataHora(proj.pipefy_sincronizado_em)})</span>}</>
               )}
             </p>
+            {proj?.drive_url && (
+              <a href={proj.drive_url} target="_blank" rel="noreferrer"
+                className="mt-3 inline-flex items-center gap-2 rounded-[10px] border border-linha bg-folha px-3 py-1.5 text-sm font-semibold hover:border-traco">
+                <IconeDrive /> Pasta do projeto no Drive ↗
+              </a>
+            )}
             {ehGerente && <div className="mt-3"><UploadLogo projetoId={id} temLogo={!!p.logo_path} /></div>}
+            {ehGerente && (
+              <details className="mt-2 max-w-md">
+                <summary className="rotulo cursor-pointer hover:!text-tinta">{proj?.drive_url ? "trocar link do Drive" : "+ adicionar pasta do Drive"}</summary>
+                <FormAcao acao={salvarDriveProjeto.bind(null, id)} botao="Salvar link" limpar={false} className="mt-2">
+                  <input name="drive_url" type="url" defaultValue={proj?.drive_url ?? ""} placeholder="https://drive.google.com/drive/folders/…" aria-label="Link da pasta do projeto no Google Drive" />
+                  <p className="text-xs text-grafite mt-1">Deixe vazio e salve para remover. Quem abrir precisa ter acesso à pasta no Google.</p>
+                </FormAcao>
+              </details>
+            )}
             </div>
           </div>
           <div className="text-right">
@@ -195,7 +210,17 @@ export default async function Projeto({ params, searchParams }: {
             <div>
               {macros.map((m) => (
                 <div key={m.id} className="mb-4">
-                  <h3 className="font-semibold flex items-baseline gap-2">{m.titulo}<span className="rotulo">macroetapa</span></h3>
+                  <h3 className="font-semibold flex flex-wrap items-baseline gap-x-2">{m.titulo}<span className="rotulo">macroetapa</span>
+                    {m.drive_url && <a href={m.drive_url} target="_blank" rel="noreferrer" className="text-sm font-normal text-traco hover:underline underline-offset-4">pasta da etapa no Drive ↗</a>}
+                  </h3>
+                  {ehGerente && (
+                    <details className="mb-1">
+                      <summary className="rotulo cursor-pointer hover:!text-tinta">{m.drive_url ? "trocar pasta da etapa" : "+ pasta da etapa no Drive"}</summary>
+                      <FormAcao acao={salvarDriveEtapa.bind(null, id, m.id)} botao="Salvar" limpar={false} className="mt-2 max-w-md">
+                        <input name="drive_url" type="url" defaultValue={m.drive_url ?? ""} placeholder="https://drive.google.com/drive/folders/…" aria-label={`Link do Drive da etapa ${m.titulo}`} />
+                      </FormAcao>
+                    </details>
+                  )}
                   <ul>{filhos(m.id).map((i) => <LinhaItem key={i.id} i={i} />)}</ul>
                   {!filhos(m.id).length && <p className="text-sm text-grafite">Sem entregas nesta macroetapa.</p>}
                 </div>
@@ -367,5 +392,18 @@ export default async function Projeto({ params, searchParams }: {
         )}
       </main>
     </>
+  );
+}
+
+function IconeDrive() {
+  return (
+    <svg width="16" height="14" viewBox="0 0 87.3 78" aria-hidden="true">
+      <path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da" />
+      <path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0 -1.2 4.5h27.5z" fill="#00ac47" />
+      <path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335" />
+      <path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d" />
+      <path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc" />
+      <path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00" />
+    </svg>
   );
 }

@@ -181,3 +181,27 @@ export async function registrarMedicao(projetoId: number, indicadorId: number, _
   });
   return fim(projetoId, error, "Medição registrada.");
 }
+
+const linkDrive = (f: FormData) => {
+  const v = txt(f, "drive_url");
+  if (v === null) return { url: null };
+  return /^https:\/\/(drive|docs)\.google\.com\//.test(v) ? { url: v } : { erro: "Cole um link do Google Drive (começa com https://drive.google.com/)." };
+};
+
+export async function salvarDriveProjeto(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const l = linkDrive(f);
+  if (l.erro) return { erro: l.erro };
+  const { error, count } = await supabase.from("projetos").update({ drive_url: l.url }, { count: "exact" }).eq("id", projetoId);
+  if (!error && !count) return { erro: "Só o gerente do projeto ou a diretoria podem mudar o Drive." };
+  return fim(projetoId, error, l.url ? "Drive do projeto salvo." : "Link do Drive removido.");
+}
+
+export async function salvarDriveEtapa(projetoId: number, itemId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const l = linkDrive(f);
+  if (l.erro) return { erro: l.erro };
+  const { error, count } = await supabase.from("escopo_itens").update({ drive_url: l.url }, { count: "exact" }).eq("id", itemId).eq("projeto_id", projetoId);
+  if (!error && !count) return { erro: "Só o gerente do projeto ou a diretoria podem mudar o Drive." };
+  return fim(projetoId, error, l.url ? "Pasta da etapa salva." : "Link removido.");
+}
