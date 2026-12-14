@@ -13,6 +13,7 @@ export function Topo({ eu }: { eu: Eu }) {
         </Link>
         <nav className="flex gap-5 text-sm font-semibold text-white/75">
           <Link href="/" className="hover:text-white">Projetos</Link>
+          <Link href="/historico" className="hover:text-white">Histórico</Link>
           {acessoTotal(eu.papel) && <Link href="/membros" className="hover:text-white">Membros</Link>}
         </nav>
         <div className="ml-auto flex items-center gap-4 text-sm">

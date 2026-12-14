@@ -115,7 +115,7 @@ export async function fazerCheckin(projetoId: number, krId: number, _: Estado, f
   const { error } = await supabase.from("okr_checkins").insert({
     kr_id: krId, valor, comentario: txt(f, "comentario"), confianca: numero(f, "confianca"), registrado_por: membroId,
   });
-  return fim(projetoId, error, "Check-in feito! +10 XP");
+  return fim(projetoId, error, "Check-in registrado.");
 }
 
 export async function registrarAvaliacao(projetoId: number, _: Estado, f: FormData): Promise<Estado> {

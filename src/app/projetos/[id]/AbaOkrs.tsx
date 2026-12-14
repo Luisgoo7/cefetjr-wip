@@ -1,8 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FormAcao } from "@/components/FormAcao";
-import { Anel, BarraKR, Medalha } from "@/components/okr/Visual";
+import { Anel, BarraKR } from "@/components/okr/Visual";
 import { dataHora, data, num } from "@/lib/formato";
-import { gamificacao, progresso, progressoObjetivo, ritmo, type Checkin, type KR, type Objetivo } from "@/lib/okr";
+import { progresso, progressoObjetivo, ritmo, type Checkin, type KR, type Objetivo } from "@/lib/okr";
 import { criarKR, criarObjetivo, fazerCheckin } from "./actions";
 
 export async function AbaOkrs({ supabase, projetoId, podeEditar, podeCheckin }: {
@@ -24,48 +24,29 @@ export async function AbaOkrs({ supabase, projetoId, podeEditar, podeCheckin }: 
 export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs, checkins }: {
   projetoId: number; podeEditar: boolean; podeCheckin: boolean; objetivos: Objetivo[]; krs: KR[]; checkins: Checkin[];
 }) {
-  const g = gamificacao(objetivos, krs, checkins);
   const krsDe = (o: number) => krs.filter((k) => k.objetivo_id === o);
   const geral = objetivos.length ? objetivos.reduce((a, o) => a + progressoObjetivo(krsDe(o.id)), 0) / objetivos.length : 0;
   const batidos = krs.filter((k) => progresso(k.valor_inicial, k.meta, k.valor_atual) >= 100).length;
+  const atras = krs.filter((k) => ["Atrás do ritmo", "Prazo vencido"].includes(ritmo(k, k.created_at).rotulo)).length;
 
   return (
     <div className="space-y-6">
-      {/* placar */}
-      <section className="escuro relative overflow-hidden bg-tinta text-white rounded-[24px] p-6 md:p-8">
-        <div aria-hidden className="absolute -left-24 -bottom-32 w-96 h-96 rounded-full bg-turquesa/15 blur-3xl" />
-        <div className="relative grid md:grid-cols-[auto_1fr_auto] gap-8 items-center">
-          <Anel pct={geral} tamanho={140} espessura={12} cor="var(--turquesa)">
-            <span className="titulo text-3xl">{num(geral)}%</span>
-            <span className="rotulo !text-white/60">dos OKRs</span>
-          </Anel>
-          <div>
-            <span className="selo">Nível {g.nivel}</span>
-            <h2 className="titulo text-3xl md:text-4xl mt-3">{g.nomeNivel} <span className="destaque">em jogo.</span></h2>
-            <div className="mt-4 h-2.5 rounded-full bg-white/15 overflow-hidden">
-              <div className="barra-encher h-full rounded-full bg-turquesa" style={{ width: `${g.pctNivel}%` }} />
-            </div>
-            <p className="text-sm text-white/70 mt-2">
-              {g.xp} XP{g.proximo ? ` · faltam ${g.faltam} XP para o nível ${g.nivel + 1}` : " · nível máximo"}
-            </p>
-          </div>
-          <dl className="grid grid-cols-3 md:grid-cols-1 gap-4 md:text-right">
-            <div><dt className="rotulo !text-white/60">KRs batidos</dt><dd className="titulo text-2xl text-turquesa">{batidos}/{krs.length}</dd></div>
-            <div><dt className="rotulo !text-white/60">Sequência</dt><dd className="titulo text-2xl text-turquesa">{g.sequencia} sem.</dd></div>
-            <div><dt className="rotulo !text-white/60">Check-ins</dt><dd className="titulo text-2xl text-turquesa">{checkins.length}</dd></div>
-          </dl>
-        </div>
-        <p className="relative mt-6 text-xs text-white/55">
-          Como ganhar XP: check-in +10 · KR passa 25%, 50% e 75% +20 cada · KR batido +50 · objetivo completo +100.
-        </p>
-      </section>
-
-      {/* conquistas */}
-      <section>
-        <h3 className="titulo text-xl">Conquistas <span className="rotulo ml-2">{g.conquistas.filter((c) => c.ganha).length}/{g.conquistas.length}</span></h3>
-        <ul className="mt-3 grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          {g.conquistas.map((c) => <Medalha key={c.chave} {...c} />)}
-        </ul>
+      {/* resumo */}
+      <section className="cartao !rounded-[20px] p-5 md:p-6 grid md:grid-cols-[auto_1fr] gap-6 items-center">
+        <Anel pct={geral} tamanho={112} espessura={10} cor="var(--petroleo)">
+          <span className="titulo text-2xl">{num(geral)}%</span>
+          <span className="rotulo">geral</span>
+        </Anel>
+        <dl className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {[
+            ["Objetivos", objetivos.length],
+            ["KRs batidos", `${batidos} de ${krs.length}`],
+            ["KRs atrás do ritmo", atras],
+            ["Último check-in", checkins[0] ? dataHora(checkins[0].registrado_em) : "—"],
+          ].map(([k, v]) => (
+            <div key={k as string}><dt className="rotulo">{k}</dt><dd className="titulo text-xl mt-1">{v}</dd></div>
+          ))}
+        </dl>
       </section>
 
       <div className="grid lg:grid-cols-[minmax(0,1fr)_22rem] gap-6 items-start">
@@ -89,7 +70,7 @@ export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs,
                     <span className="titulo text-xl">{num(p)}%</span>
                   </Anel>
                   <div className="min-w-0">
-                    <p className="rotulo">Objetivo {idx + 1}{o.periodo ? ` · ${o.periodo}` : ""}{p >= 100 ? " · conquistado ★" : ""}</p>
+                    <p className="rotulo">Objetivo {idx + 1}{o.periodo ? ` · ${o.periodo}` : ""}{p >= 100 ? " · concluído" : ""}</p>
                     <h3 className="titulo text-2xl leading-tight mt-1">{o.titulo}</h3>
                     {o.descricao && <p className="text-sm text-grafite mt-1">{o.descricao}</p>}
                   </div>
@@ -110,7 +91,7 @@ export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs,
                             <span className="text-grafite"> / {num(k.meta, 2)} {k.unidade ?? ""}</span>
                           </p>
                         </div>
-                        <div className="mt-2.5 pr-3"><BarraKR pct={pk} pico={g.pico.get(k.id) ?? pk} cor={r.cor} /></div>
+                        <div className="mt-2.5 pr-3"><BarraKR pct={pk} cor={r.cor} /></div>
                         <p className="rotulo mt-2">
                           <span style={{ color: r.cor }}>● {r.rotulo}</span> · {num(pk)}%
                           {k.prazo && ` · prazo ${data(k.prazo)}`}
@@ -187,7 +168,7 @@ export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs,
                   </li>
                 );
               })}
-              {!checkins.length && <li className="text-sm text-grafite">Nenhum check-in ainda. O primeiro vale a conquista “Primeiro passo”.</li>}
+              {!checkins.length && <li className="text-sm text-grafite">Nenhum check-in ainda.</li>}
             </ol>
           </section>
         </aside>

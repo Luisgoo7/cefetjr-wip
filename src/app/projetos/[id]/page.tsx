@@ -150,7 +150,7 @@ export default async function Projeto({ params, searchParams }: {
             <Link key={k} href={k === "geral" ? `/projetos/${id}` : `/projetos/${id}?aba=${k}`}
               aria-current={aba === k ? "page" : undefined}
               className={`px-4 py-2.5 -mb-px border-b-2 text-sm font-semibold ${aba === k ? "border-traco text-tinta" : "border-transparent text-grafite hover:text-tinta"}`}>
-              {rot}{k === "okrs" && <span className="ml-2 text-[0.65rem] align-middle rounded-full bg-traco-claro text-traco px-1.5 py-0.5">XP</span>}
+              {rot}
             </Link>
           ))}
         </nav>

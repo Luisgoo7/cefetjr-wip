@@ -2,6 +2,8 @@ import Link from "next/link";
 import { Topo } from "@/components/Topo";
 import { Regua, type ItemRegua } from "@/components/Regua";
 import { LogoProjeto } from "@/components/LogoProjeto";
+import { Dashboard } from "@/components/Dashboard";
+import { progressoObjetivo, type KR } from "@/lib/okr";
 import { acessoTotal, exigirEu } from "@/lib/sessao";
 import { COR_STATUS, STATUS_PROJETO, num } from "@/lib/formato";
 
@@ -13,9 +15,12 @@ type Linha = {
   total_registros: number; ultimo_registro_em: string | null; logo_path: string | null;
 };
 
-export default async function Painel({ searchParams }: { searchParams: Promise<{ status?: string; q?: string }> }) {
+export default async function Painel({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; vista?: string }> }) {
   const { supabase, eu } = await exigirEu();
-  const { status, q } = await searchParams;
+  const sp = await searchParams;
+  const vista = sp.vista === "dashboard" ? "dashboard" : "projetos";
+  const status = vista === "dashboard" ? undefined : sp.status;
+  const q = vista === "dashboard" ? undefined : sp.q;
 
   let consulta = supabase.from("painel_projetos").select("*").order("status").order("nome");
   if (status) consulta = consulta.eq("status", status);
@@ -41,6 +46,32 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
     return v.length ? v.reduce((a, b) => a + Number(b), 0) / v.length : null;
   };
   const total = acessoTotal(eu.papel);
+
+  // dados extras do dashboard (só quando a aba está aberta)
+  let okrDash: { id: number; nome: string; pct: number; krs: number }[] = [];
+  let semanas: { inicio: string; total: number }[] = [];
+  if (vista === "dashboard" && ids.length) {
+    const desde = new Date();
+    desde.setHours(0, 0, 0, 0);
+    desde.setDate(desde.getDate() - ((desde.getDay() + 6) % 7) - 7 * 7); // segunda-feira de 8 semanas atrás
+    const [{ data: krs }, { data: regs }] = await Promise.all([
+      supabase.from("okr_krs").select("projeto_id, objetivo_id, valor_inicial, meta, valor_atual, peso").in("projeto_id", ids),
+      supabase.from("projeto_registros").select("criado_em").neq("tipo", "criacao").gte("criado_em", desde.toISOString()),
+    ]);
+    const porProj = new Map<number, KR[]>();
+    (krs ?? []).forEach((k) => porProj.set(k.projeto_id, [...(porProj.get(k.projeto_id) ?? []), k as unknown as KR]));
+    okrDash = [...porProj.entries()].map(([pid, ks]) => {
+      const objs = [...new Set(ks.map((k) => k.objetivo_id))];
+      const pct = objs.reduce((a, o) => a + progressoObjetivo(ks.filter((k) => k.objetivo_id === o)), 0) / objs.length;
+      return { id: pid, nome: L.find((l) => l.projeto_id === pid)?.nome ?? "?", pct, krs: ks.length };
+    });
+    semanas = Array.from({ length: 8 }, (_, i) => {
+      const ini = new Date(desde); ini.setDate(ini.getDate() + i * 7);
+      const fim = new Date(ini); fim.setDate(fim.getDate() + 7);
+      const total = (regs ?? []).filter((r) => { const t = new Date(r.criado_em); return t >= ini && t < fim; }).length;
+      return { inicio: ini.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }), total };
+    });
+  }
 
   return (
     <>
@@ -79,7 +110,19 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
           )}
         </section>
 
-        <nav className="mt-6 flex flex-wrap gap-2 text-sm" aria-label="Filtrar por status">
+        <nav className="mt-6 flex gap-1 border-b border-linha" aria-label="Visão da carteira">
+          {[["projetos", "Projetos"], ["dashboard", "Dashboard"]].map(([k, rot]) => (
+            <Link key={k} href={k === "projetos" ? "/" : "/?vista=dashboard"} aria-current={vista === k ? "page" : undefined}
+              className={`px-4 py-2.5 -mb-px border-b-2 text-sm font-semibold ${vista === k ? "border-traco text-tinta" : "border-transparent text-grafite hover:text-tinta"}`}>{rot}</Link>
+          ))}
+        </nav>
+
+        {vista === "dashboard" ? (
+          <div className="mt-5">
+            <Dashboard linhas={L} okr={okrDash} semanas={semanas} />
+          </div>
+        ) : (<>
+        <nav className="mt-5 flex flex-wrap gap-2 text-sm" aria-label="Filtrar por status">
           <Link href="/" className={`px-3 py-1 rounded-full border ${!status ? "bg-petroleo text-white border-petroleo" : "border-linha bg-folha"}`}>Todos</Link>
           {STATUS_PROJETO.map((s) => (
             <Link key={s} href={`/?status=${encodeURIComponent(s)}`}
@@ -131,6 +174,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
             </li>
           ))}
         </ul>
+        </>)}
       </main>
     </>
   );
