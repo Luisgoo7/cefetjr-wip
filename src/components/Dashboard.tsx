@@ -100,7 +100,7 @@ export function Dashboard({ linhas, okr, semanas }: {
         </ul>
       </Cartao>
 
-      <Cartao titulo="Atividade na carteira" sub={`${totalSem} registros nas últimas ${semanas.length} semanas`}>
+      <Cartao titulo="Atividade nos diários" sub={`${totalSem} registros nas últimas ${semanas.length} semanas`}>
         <div className="h-40 flex items-end gap-2 border-b border-[#c2c2c2]" role="img"
           aria-label={`Registros por semana: ${semanas.map((s) => s.total).join(", ")}`}>
           {semanas.map((s) => (

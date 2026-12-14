@@ -8,6 +8,8 @@ import { UploadLogo } from "@/components/UploadLogo";
 import { LogoProjeto } from "@/components/LogoProjeto";
 import { AbaOkrs } from "./AbaOkrs";
 import { EquipeEditavel } from "./EquipeEditavel";
+import { DashboardProjeto, type ItemDash } from "@/components/DashboardProjeto";
+import { progressoObjetivo, type KR } from "@/lib/okr";
 import { acessoTotal, exigirEu } from "@/lib/sessao";
 import { COR_STATUS, STATUS_PROJETO, data, dataHora, num } from "@/lib/formato";
 import {
@@ -35,7 +37,8 @@ export default async function Projeto({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ aba?: string }>;
 }) {
   const { id: idTxt } = await params;
-  const aba = (await searchParams).aba === "okrs" ? "okrs" : "geral";
+  const pedida = (await searchParams).aba;
+  const aba = pedida === "okrs" || pedida === "diario" || pedida === "registro" ? pedida : "geral";
   const id = Number(idTxt);
   const { supabase, eu } = await exigirEu();
 
@@ -61,6 +64,18 @@ export default async function Projeto({ params, searchParams }: {
     ? await supabase.from("membros").select("id, nome, papel, ativo").order("nome")
     : { data: [] };
   const todosMembros = (membrosLista ?? []) as { id: number; nome: string; papel: import("@/lib/sessao").Papel; ativo: boolean }[];
+
+  const okrsDash = aba === "geral" ? await (async () => {
+    const [{ data: objs }, { data: ks }] = await Promise.all([
+      supabase.from("okr_objetivos").select("id, titulo").eq("projeto_id", id).order("ordem").order("id"),
+      supabase.from("okr_krs").select("*").eq("projeto_id", id),
+    ]);
+    const krs = (ks ?? []) as KR[];
+    return (objs ?? []).map((o) => {
+      const d = krs.filter((k) => k.objetivo_id === o.id);
+      return { id: o.id, titulo: o.titulo, pct: progressoObjetivo(d), krs: d.length };
+    });
+  })() : [];
 
   const links = new Map<number, string>();
   await Promise.all((docs ?? []).map(async (d) => {
@@ -148,16 +163,9 @@ export default async function Projeto({ params, searchParams }: {
           </section>
         )}
 
-        {/* indicadores */}
-        <section className="cartao grid grid-cols-3 md:grid-cols-6 divide-x divide-linha">
-          {[["NPS", p.nps_atual], ["C-SAT", p.csat_atual], ["CES", p.ces_atual], ["IDP", p.idp], ["Efic. OKR", p.eficiencia_okr], ["Efic./membro", p.eficiencia_por_membro]].map(([k, v]) => (
-            <div key={k as string} className="p-4"><p className="rotulo">{k}</p><p className="titulo text-2xl font-bold mt-1">{num(v as number, 2)}</p></div>
-          ))}
-        </section>
-
         {/* abas */}
         <nav className="flex gap-1 border-b border-linha" aria-label="Seções do projeto">
-          {[["geral", "Visão geral"], ["okrs", "OKRs"]].map(([k, rot]) => (
+          {[["geral", "Visão geral"], ["okrs", "OKRs"], ["diario", "Diário"], ["registro", "Registro"]].map(([k, rot]) => (
             <Link key={k} href={k === "geral" ? `/projetos/${id}` : `/projetos/${id}?aba=${k}`}
               aria-current={aba === k ? "page" : undefined}
               className={`px-4 py-2.5 -mb-px border-b-2 text-sm font-semibold ${aba === k ? "border-traco text-tinta" : "border-transparent text-grafite hover:text-tinta"}`}>
@@ -166,9 +174,11 @@ export default async function Projeto({ params, searchParams }: {
           ))}
         </nav>
 
-        {aba === "okrs" ? (
+        {aba === "okrs" && (
           <AbaOkrs supabase={supabase} projetoId={id} podeEditar={ehGerente} podeCheckin={ehGerente || ehCS} />
-        ) : (<>
+        )}
+
+        {aba === "geral" && (<>
         {/* escopo */}
         <section className="cartao p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -226,10 +236,14 @@ export default async function Projeto({ params, searchParams }: {
           </div>
         </section>
 
-        <div className="grid lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] gap-6">
-          {/* carteira */}
-          <section className="cartao p-5">
-            <h2 className="titulo text-2xl font-bold">Carteira do projeto</h2>
+
+        <DashboardProjeto itens={lista as unknown as ItemDash[]} inicio={p.inicio} termino={p.termino}
+          registros={registros ?? []} avaliacoes={avaliacoes ?? []} okrs={okrsDash} indicadores={indicadores ?? []} />
+        </>)}
+
+        {aba === "diario" && (
+          <section className="cartao p-5 max-w-4xl">
+            <h2 className="titulo text-2xl font-bold">Diário do projeto</h2>
             <p className="text-sm text-grafite">Tudo o que aconteceu no projeto, do mais recente ao mais antigo.</p>
             {(ehGerente || ehCS) && (
               <FormAcao acao={adicionarRegistro.bind(null, id)} botao="Registrar" className="mt-4 space-y-2">
@@ -254,8 +268,15 @@ export default async function Projeto({ params, searchParams }: {
               ))}
             </ol>
           </section>
+        )}
 
-          <div className="space-y-6">
+        {aba === "registro" && (
+          <div className="grid lg:grid-cols-2 gap-6 items-start">
+            <section className="lg:col-span-2 cartao grid grid-cols-3 md:grid-cols-6 divide-x divide-linha">
+              {[["NPS", p.nps_atual], ["C-SAT", p.csat_atual], ["CES", p.ces_atual], ["IDP", p.idp], ["Efic. OKR", p.eficiencia_okr], ["Efic./membro", p.eficiencia_por_membro]].map(([k, v]) => (
+                <div key={k as string} className="p-4"><p className="rotulo">{k}</p><p className="titulo text-2xl font-bold mt-1">{num(v as number, 2)}</p></div>
+              ))}
+            </section>
             {/* satisfação */}
             <section className="cartao p-5">
               <h2 className="titulo text-xl font-bold">Satisfação do cliente</h2>
@@ -329,7 +350,6 @@ export default async function Projeto({ params, searchParams }: {
                 </FormAcao>
               )}
             </section>
-
             {/* documentos */}
             <section className="cartao p-5">
               <h2 className="titulo text-xl font-bold">Documentos</h2>
@@ -344,8 +364,7 @@ export default async function Projeto({ params, searchParams }: {
               </ul>
             </section>
           </div>
-        </div>
-        </>)}
+        )}
       </main>
     </>
   );

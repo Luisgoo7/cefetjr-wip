@@ -13,7 +13,7 @@ export function Moldura({ children }: { children: React.ReactNode }) {
             Cada projeto acompanhado com <span className="destaque">mais método.</span>
           </h1>
           <p className="mt-5 max-w-md text-white/75">
-            Escopo, carteira de registros e satisfação do cliente — cada papel vendo o que é seu.
+            Escopo, diário do projeto e satisfação do cliente — cada papel vendo o que é seu.
           </p>
         </div>
         <p className="relative text-sm text-white/50">Empresa Júnior do CEFET/RJ</p>
