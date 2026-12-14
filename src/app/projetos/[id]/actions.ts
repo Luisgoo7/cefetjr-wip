@@ -118,6 +118,22 @@ export async function fazerCheckin(projetoId: number, krId: number, _: Estado, f
   return fim(projetoId, error, "Check-in registrado.");
 }
 
+export async function adicionarNaEquipe(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const membroId = numero(f, "membro_id");
+  if (!membroId) return { erro: "Escolha a pessoa." };
+  const { error } = await supabase.from("projeto_membros").insert({ projeto_id: projetoId, membro_id: membroId, funcao: txt(f, "funcao") });
+  if (error?.code === "23505") return { erro: "Essa pessoa já está nessa função no projeto." };
+  return fim(projetoId, error, "Equipe atualizada.");
+}
+
+export async function removerDaEquipe(projetoId: number, membroId: number, funcao: string) {
+  const { supabase } = await ctx();
+  await supabase.from("projeto_membros").delete().eq("projeto_id", projetoId).eq("membro_id", membroId).eq("funcao", funcao);
+  revalidatePath(`/projetos/${projetoId}`);
+  revalidatePath("/");
+}
+
 export async function registrarAvaliacao(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
   const { supabase, membroId } = await ctx();
   const valor = numero(f, "valor");

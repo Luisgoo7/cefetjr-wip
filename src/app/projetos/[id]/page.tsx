@@ -7,6 +7,7 @@ import { UploadDocumento } from "@/components/UploadDocumento";
 import { UploadLogo } from "@/components/UploadLogo";
 import { LogoProjeto } from "@/components/LogoProjeto";
 import { AbaOkrs } from "./AbaOkrs";
+import { EquipeEditavel } from "./EquipeEditavel";
 import { acessoTotal, exigirEu } from "@/lib/sessao";
 import { COR_STATUS, STATUS_PROJETO, data, dataHora, num } from "@/lib/formato";
 import {
@@ -41,7 +42,7 @@ export default async function Projeto({ params, searchParams }: {
   const [{ data: p }, { data: equipe }, { data: itens }, { data: docs }, { data: avaliacoes }, { data: indicadores }, { data: registros }] =
     await Promise.all([
       supabase.from("painel_projetos").select("*").eq("projeto_id", id).maybeSingle(),
-      supabase.from("projeto_membros").select("funcao, membro_id, membros(nome)").eq("projeto_id", id),
+      supabase.from("projeto_membros").select("funcao, membro_id, origem, membros(nome, papel)").eq("projeto_id", id),
       supabase.from("escopo_itens").select("*").eq("projeto_id", id).order("ordem"),
       supabase.from("projeto_documentos").select("*, membros(nome)").eq("projeto_id", id).order("enviado_em", { ascending: false }),
       supabase.from("avaliacoes_cs").select("*").eq("projeto_id", id).order("registrado_em", { ascending: false }),
@@ -55,6 +56,11 @@ export default async function Projeto({ params, searchParams }: {
   const total = acessoTotal(eu.papel);
   const ehGerente = total || (eu.papel === "gerente" && meu("gerente"));
   const ehCS = total || (eu.papel === "cs" && meu("cs"));
+
+  const { data: membrosLista } = total
+    ? await supabase.from("membros").select("id, nome, papel, ativo").order("nome")
+    : { data: [] };
+  const todosMembros = (membrosLista ?? []) as { id: number; nome: string; papel: import("@/lib/sessao").Papel; ativo: boolean }[];
 
   const links = new Map<number, string>();
   await Promise.all((docs ?? []).map(async (d) => {
@@ -132,11 +138,15 @@ export default async function Projeto({ params, searchParams }: {
         </header>
 
         {/* equipe */}
-        <section className="flex flex-wrap gap-x-8 gap-y-2">
-          {porFuncao.map(([f, nomes]) => (
-            <div key={f}><p className="rotulo">{FUNCAO[f]}</p><p className="text-sm">{nomes.join(", ")}</p></div>
-          ))}
-        </section>
+        {total ? (
+          <EquipeEditavel projetoId={id} equipe={(equipe ?? []) as never} membros={todosMembros} />
+        ) : (
+          <section className="flex flex-wrap gap-x-8 gap-y-2">
+            {porFuncao.map(([f, nomes]) => (
+              <div key={f}><p className="rotulo">{FUNCAO[f]}</p><p className="text-sm">{nomes.join(", ")}</p></div>
+            ))}
+          </section>
+        )}
 
         {/* indicadores */}
         <section className="cartao grid grid-cols-3 md:grid-cols-6 divide-x divide-linha">
