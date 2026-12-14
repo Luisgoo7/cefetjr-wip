@@ -14,7 +14,7 @@ import {
   mudarStatusItem, mudarStatusProjeto, registrarAvaliacao, registrarMedicao,
 } from "./actions";
 
-type Item = { id: number; pai_id: number | null; tipo: string; titulo: string; prazo: string | null; status: string; peso: number; descricao: string | null };
+type Item = { id: number; pai_id: number | null; tipo: string; titulo: string; prazo: string | null; status: string; peso: number; descricao: string | null; origem?: string; pipefy_url?: string | null };
 
 const STATUS_ITEM: Record<string, string> = {
   nao_iniciado: "Não iniciado", em_andamento: "Em andamento", concluido: "Concluído", atrasado: "Atrasado", cancelado: "Cancelado",
@@ -50,7 +50,7 @@ export default async function Projeto({ params, searchParams }: {
     ]);
   if (!p) notFound();
 
-  const { data: proj } = await supabase.from("projetos").select("pipefy_pipe_id").eq("id", id).maybeSingle();
+  const { data: proj } = await supabase.from("projetos").select("pipefy_pipe_id, pipefy_sincronizado_em").eq("id", id).maybeSingle();
   const meu = (f: string) => (equipe ?? []).some((e) => e.membro_id === eu.membro_id && e.funcao === f);
   const total = acessoTotal(eu.papel);
   const ehGerente = total || (eu.papel === "gerente" && meu("gerente"));
@@ -79,9 +79,10 @@ export default async function Projeto({ params, searchParams }: {
       <span className={`w-2.5 h-2.5 rotate-45 shrink-0 border-2 ${i.status === "concluido" ? "bg-ok border-ok" : i.status === "atrasado" || (i.prazo && i.status !== "concluido" && i.status !== "cancelado" && new Date(i.prazo) < new Date()) ? "border-sinal" : "border-traco"}`} />
       <span className="flex-1 min-w-0">
         <span className={`block truncate ${i.status === "cancelado" ? "line-through text-grafite" : ""}`}>{i.titulo}</span>
-        <span className="rotulo">prazo {data(i.prazo)}{Number(i.peso) !== 1 ? ` · peso ${i.peso}` : ""}</span>
+        <span className="rotulo">prazo {data(i.prazo)}{Number(i.peso) !== 1 ? ` · peso ${i.peso}` : ""}
+          {i.pipefy_url && <> · <a href={i.pipefy_url} target="_blank" rel="noreferrer" className="!text-traco hover:underline underline-offset-4">card no Pipefy ↗</a></>}</span>
       </span>
-      {ehGerente ? (
+      {ehGerente && i.origem !== "pipefy" ? (
         <form action={mudarStatusItem.bind(null, id, i.id)} className="flex gap-1">
           <select name="status" defaultValue={i.status} aria-label={`Status de ${i.titulo}`} className="!w-36 !py-1 text-sm">
             {Object.entries(STATUS_ITEM).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
@@ -112,7 +113,7 @@ export default async function Projeto({ params, searchParams }: {
             <p className="text-grafite mt-2 text-sm">
               {data(p.inicio)} → {data(p.termino)} · previsto {num(p.total_previsto)} · executado {num(p.total_executado)}
               {proj?.pipefy_pipe_id && (
-                <> · <a className="text-traco underline-offset-4 hover:underline" href={`https://app.pipefy.com/pipes/${proj.pipefy_pipe_id}`} target="_blank" rel="noreferrer">abrir no Pipefy ↗</a></>
+                <> · <a className="text-traco underline-offset-4 hover:underline" href={`https://app.pipefy.com/pipes/${proj.pipefy_pipe_id}`} target="_blank" rel="noreferrer">abrir no Pipefy ↗</a>{proj.pipefy_sincronizado_em && <span className="text-grafite"> (sincronizado {dataHora(proj.pipefy_sincronizado_em)})</span>}</>
               )}
             </p>
             {ehGerente && <div className="mt-3"><UploadLogo projetoId={id} temLogo={!!p.logo_path} /></div>}

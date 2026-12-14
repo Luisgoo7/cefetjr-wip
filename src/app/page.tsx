@@ -96,7 +96,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
             <dl className="relative mt-8 grid grid-cols-2 md:grid-cols-5 gap-px bg-white/10 rounded-[16px] overflow-hidden">
               {[
                 ["Em andamento", L.filter((l) => l.status === "Em andamento").length],
-                ["Entregas atrasadas", L.reduce((a, l) => a + Number(l.atrasados ?? 0), 0)],
+                ["Entregas atrasadas", L.filter((l) => l.status === "Em andamento").reduce((a, l) => a + Number(l.atrasados ?? 0), 0)],
                 ["Sem escopo anexado", L.filter((l) => l.status === "Em andamento" && !l.escopo_arquivo).length],
                 ["NPS médio", num(media("nps_atual"), 1)],
                 ["C-SAT médio", num(media("csat_atual"), 1)],
