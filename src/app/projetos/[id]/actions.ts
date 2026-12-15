@@ -205,3 +205,11 @@ export async function salvarDriveEtapa(projetoId: number, itemId: number, _: Est
   if (!error && !count) return { erro: "Só o gerente do projeto ou a diretoria podem mudar o Drive." };
   return fim(projetoId, error, l.url ? "Pasta da etapa salva." : "Link removido.");
 }
+
+/** Troca o status do projeto direto do select (gerente, CS do projeto ou diretoria). */
+export async function trocarStatusProjeto(projetoId: number, f: FormData) {
+  const { supabase } = await ctx();
+  await supabase.from("projetos").update({ status: txt(f, "status") }).eq("id", projetoId);
+  revalidatePath(`/projetos/${projetoId}`);
+  revalidatePath("/");
+}

@@ -8,13 +8,14 @@ import { UploadLogo } from "@/components/UploadLogo";
 import { LogoProjeto } from "@/components/LogoProjeto";
 import { AbaOkrs } from "./AbaOkrs";
 import { EquipeEditavel } from "./EquipeEditavel";
+import { SelectAuto } from "@/components/SelectAuto";
 import { DashboardProjeto, type ItemDash } from "@/components/DashboardProjeto";
 import { progressoObjetivo, type KR } from "@/lib/okr";
 import { acessoTotal, exigirEu } from "@/lib/sessao";
 import { COR_STATUS, STATUS_PROJETO, data, dataHora, num } from "@/lib/formato";
 import {
   adicionarItemEscopo, adicionarRegistro, atualizarIndicadores, criarIndicador,
-  mudarStatusItem, mudarStatusProjeto, registrarAvaliacao, registrarMedicao, salvarDriveEtapa, salvarDriveProjeto,
+  mudarStatusItem, registrarAvaliacao, registrarMedicao, salvarDriveEtapa, salvarDriveProjeto, trocarStatusProjeto,
 } from "./actions";
 
 type Item = { drive_url?: string | null; id: number; pai_id: number | null; tipo: string; titulo: string; prazo: string | null; status: string; peso: number; descricao: string | null; origem?: string; pipefy_url?: string | null };
@@ -34,10 +35,11 @@ const MARCA_REG: Record<string, string> = {
 };
 
 export default async function Projeto({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ aba?: string }>;
+  params: Promise<{ id: string }>; searchParams: Promise<{ aba?: string; editar?: string }>;
 }) {
   const { id: idTxt } = await params;
-  const pedida = (await searchParams).aba;
+  const sp = await searchParams;
+  const pedida = sp.aba;
   const aba = pedida === "okrs" || pedida === "diario" || pedida === "registro" ? pedida : "geral";
   const id = Number(idTxt);
   const { supabase, eu } = await exigirEu();
@@ -59,6 +61,8 @@ export default async function Projeto({ params, searchParams }: {
   const total = acessoTotal(eu.papel);
   const ehGerente = total || (eu.papel === "gerente" && meu("gerente"));
   const ehCS = total || (eu.papel === "cs" && meu("cs"));
+  const podeAtualizar = ehGerente || ehCS;
+  const editar = podeAtualizar && sp.editar === "1";
 
   const { data: membrosLista } = total
     ? await supabase.from("membros").select("id, nome, papel, ativo").order("nome")
@@ -103,13 +107,9 @@ export default async function Projeto({ params, searchParams }: {
         <span className="rotulo">prazo {data(i.prazo)}{Number(i.peso) !== 1 ? ` · peso ${i.peso}` : ""}
           {i.pipefy_url && <> · <a href={i.pipefy_url} target="_blank" rel="noreferrer" className="!text-traco hover:underline underline-offset-4">card no Pipefy ↗</a></>}</span>
       </span>
-      {ehGerente && i.origem !== "pipefy" ? (
-        <form action={mudarStatusItem.bind(null, id, i.id)} className="flex gap-1">
-          <select name="status" defaultValue={i.status} aria-label={`Status de ${i.titulo}`} className="!w-36 !py-1 text-sm">
-            {Object.entries(STATUS_ITEM).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-          <button className="btn-linha btn !px-2 !py-1">ok</button>
-        </form>
+      {podeAtualizar && i.origem !== "pipefy" ? (
+        <SelectAuto acao={mudarStatusItem.bind(null, id, i.id)} nome="status" valor={i.status}
+          opcoes={Object.entries(STATUS_ITEM)} rotulo={`Status de ${i.titulo}`} className="!w-36" />
       ) : (
         <span className="text-sm text-grafite">{STATUS_ITEM[i.status]}</span>
       )}
@@ -143,26 +143,28 @@ export default async function Projeto({ params, searchParams }: {
                 <IconeDrive /> Pasta do projeto no Drive ↗
               </a>
             )}
-            {ehGerente && <div className="mt-3"><UploadLogo projetoId={id} temLogo={!!p.logo_path} /></div>}
             {ehGerente && (
-              <details className="mt-2 max-w-md">
-                <summary className="rotulo cursor-pointer hover:!text-tinta">{proj?.drive_url ? "trocar link do Drive" : "+ adicionar pasta do Drive"}</summary>
-                <FormAcao acao={salvarDriveProjeto.bind(null, id)} botao="Salvar link" limpar={false} className="mt-2">
-                  <input name="drive_url" type="url" defaultValue={proj?.drive_url ?? ""} placeholder="https://drive.google.com/drive/folders/…" aria-label="Link da pasta do projeto no Google Drive" />
-                  <p className="text-xs text-grafite mt-1">Deixe vazio e salve para remover. Quem abrir precisa ter acesso à pasta no Google.</p>
-                </FormAcao>
+              <details className="mt-3 max-w-md group">
+                <summary className="rotulo cursor-pointer hover:!text-tinta list-none">⚙ configurar projeto (logo e Drive)</summary>
+                <div className="mt-3 space-y-4 rounded-[12px] border border-linha bg-folha p-4">
+                  <UploadLogo projetoId={id} temLogo={!!p.logo_path} />
+                  <FormAcao acao={salvarDriveProjeto.bind(null, id)} botao="Salvar link" limpar={false}>
+                    <p className="rotulo mb-1">Pasta do projeto no Google Drive</p>
+                    <input name="drive_url" type="url" defaultValue={proj?.drive_url ?? ""} placeholder="https://drive.google.com/drive/folders/…" aria-label="Link da pasta do projeto no Google Drive" />
+                    <p className="text-xs text-grafite mt-1">Deixe vazio e salve para remover.</p>
+                  </FormAcao>
+                </div>
               </details>
             )}
             </div>
           </div>
           <div className="text-right">
             <span className={`inline-block text-sm px-3 py-1 rounded ${COR_STATUS[p.status ?? ""] ?? "bg-linha"}`}>{p.status ?? "sem status"}</span>
-            {ehGerente && (
-              <FormAcao acao={mudarStatusProjeto.bind(null, id)} botao="Mudar status" limpar={false} className="mt-2 flex flex-col items-end">
-                <select name="status" defaultValue={p.status ?? ""} aria-label="Status do projeto" className="!w-44">
-                  {STATUS_PROJETO.map((s) => <option key={s}>{s}</option>)}
-                </select>
-              </FormAcao>
+            {podeAtualizar && (
+              <div className="mt-2">
+                <SelectAuto acao={trocarStatusProjeto.bind(null, id)} nome="status" valor={p.status ?? ""}
+                  opcoes={STATUS_PROJETO.map((s) => [s, s] as [string, string])} rotulo="Mudar status do projeto" className="!w-44" />
+              </div>
             )}
           </div>
         </header>
@@ -197,7 +199,13 @@ export default async function Projeto({ params, searchParams }: {
         {/* escopo */}
         <section className="cartao p-5">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="titulo text-2xl font-bold">Escopo</h2>
+            <div className="flex items-baseline gap-3">
+              <h2 className="titulo text-2xl font-bold">Escopo</h2>
+              {podeAtualizar && (
+                <Link href={editar ? `/projetos/${id}` : `/projetos/${id}?editar=1`} scroll={false}
+                  className={`btn !py-1 !px-3 ${editar ? "" : "btn-linha"}`}>{editar ? "Concluir edição" : "Editar escopo"}</Link>
+              )}
+            </div>
             <p className="rotulo">
               {p.total_itens ? `${num(p.avanco_pct)}% concluído · ${p.concluidos}/${p.total_itens} entregas` : "sem entregas cadastradas"}
               {Number(p.atrasados) > 0 && ` · ${p.atrasados} atrasada(s)`}
@@ -213,7 +221,7 @@ export default async function Projeto({ params, searchParams }: {
                   <h3 className="font-semibold flex flex-wrap items-baseline gap-x-2">{m.titulo}<span className="rotulo">macroetapa</span>
                     {m.drive_url && <a href={m.drive_url} target="_blank" rel="noreferrer" className="text-sm font-normal text-traco hover:underline underline-offset-4">pasta da etapa no Drive ↗</a>}
                   </h3>
-                  {ehGerente && (
+                  {editar && (
                     <details className="mb-1">
                       <summary className="rotulo cursor-pointer hover:!text-tinta">{m.drive_url ? "trocar pasta da etapa" : "+ pasta da etapa no Drive"}</summary>
                       <FormAcao acao={salvarDriveEtapa.bind(null, id, m.id)} botao="Salvar" limpar={false} className="mt-2 max-w-md">
@@ -226,7 +234,7 @@ export default async function Projeto({ params, searchParams }: {
                 </div>
               ))}
               {soltas.length > 0 && <ul>{soltas.map((i) => <LinhaItem key={i.id} i={i} />)}</ul>}
-              {!lista.length && <p className="text-sm text-grafite">{ehGerente ? "Anexe o escopo e quebre-o em macroetapas e entregas ao lado — é isso que desenha a régua." : "O gerente ainda não estruturou o escopo."}</p>}
+              {!lista.length && <p className="text-sm text-grafite">{podeAtualizar ? "Clique em Editar escopo para anexar o documento e quebrar em macroetapas e entregas — é isso que desenha a régua." : "O gerente ainda não estruturou o escopo."}</p>}
             </div>
 
             <aside className="space-y-5">
@@ -239,8 +247,8 @@ export default async function Projeto({ params, searchParams }: {
                   </a>
                 ) : <p className="text-sm text-grafite">Nenhum escopo anexado.</p>}
               </div>
-              {ehGerente && <UploadDocumento projetoId={id} />}
-              {ehGerente && (
+              {editar && ehGerente && <UploadDocumento projetoId={id} />}
+              {editar && (
                 <FormAcao acao={adicionarItemEscopo.bind(null, id)} botao="Adicionar ao escopo" className="space-y-2 border-t border-linha pt-4">
                   <p className="rotulo">Nova entrega / macroetapa</p>
                   <input name="titulo" placeholder="Ex.: Mapa de processos AS-IS" aria-label="Título" />
@@ -360,7 +368,7 @@ export default async function Projeto({ params, searchParams }: {
                 })}
                 {!indicadores?.length && <li className="text-sm text-grafite">Nenhum indicador personalizado.</li>}
               </ul>
-              {(ehGerente || ehCS) && (
+              {ehGerente && (
                 <FormAcao acao={criarIndicador.bind(null, id)} botao="Criar indicador" className="mt-4 space-y-2 border-t border-linha pt-4">
                   <div className="grid grid-cols-[1fr_5rem] gap-2">
                     <input name="nome" placeholder="Nome do indicador" aria-label="Nome do indicador" />
