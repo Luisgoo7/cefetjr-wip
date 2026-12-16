@@ -20,12 +20,12 @@ async function ctx() {
   return { supabase, membroId: data?.membro_id ?? null };
 }
 
-function fim(projetoId: number, error: { message: string } | null, ok: string): Estado {
+function fim(projetoId: number | null, error: { message: string } | null, ok: string): Estado {
   if (error) {
     const sem = error.message.includes("row-level security") || error.message.includes("42501") || error.message.includes("permission");
     return { erro: sem ? "Seu perfil não pode fazer essa alteração neste projeto." : error.message };
   }
-  revalidatePath(`/projetos/${projetoId}`);
+  if (projetoId !== null) revalidatePath(`/projetos/${projetoId}`);
   revalidatePath("/");
   return { ok };
 }
@@ -38,7 +38,7 @@ export async function adicionarRegistro(projetoId: number, _: Estado, f: FormDat
     projeto_id: projetoId, tipo: txt(f, "tipo") ?? "nota", titulo, descricao: txt(f, "descricao"),
     data_referencia: txt(f, "data") ?? undefined, autor_id: membroId,
   });
-  return fim(projetoId, error, "Registro adicionado à carteira.");
+  return fim(projetoId, error, "Registro adicionado ao Diário.");
 }
 
 export async function adicionarItemEscopo(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
@@ -154,14 +154,7 @@ export async function atualizarIndicadores(projetoId: number, _: Estado, f: Form
   return fim(projetoId, error, "Indicadores atualizados.");
 }
 
-export async function mudarStatusProjeto(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
-  const { supabase } = await ctx();
-  const { error, count } = await supabase.from("projetos").update({ status: txt(f, "status") }, { count: "exact" }).eq("id", projetoId);
-  if (!error && !count) return { erro: "Seu perfil não pode mudar o status deste projeto." };
-  return fim(projetoId, error, "Status atualizado.");
-}
-
-export async function criarIndicador(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
+export async function criarIndicador(projetoId: number | null, _: Estado, f: FormData): Promise<Estado> {
   const { supabase, membroId } = await ctx();
   const nome = txt(f, "nome");
   if (!nome) return { erro: "Dê um nome ao indicador." };
@@ -172,7 +165,7 @@ export async function criarIndicador(projetoId: number, _: Estado, f: FormData):
   return fim(projetoId, error, "Indicador criado.");
 }
 
-export async function registrarMedicao(projetoId: number, indicadorId: number, _: Estado, f: FormData): Promise<Estado> {
+export async function registrarMedicao(projetoId: number | null, indicadorId: number, _: Estado, f: FormData): Promise<Estado> {
   const { supabase, membroId } = await ctx();
   const valor = numero(f, "valor");
   if (valor === null || Number.isNaN(valor)) return { erro: "Informe o valor." };
@@ -212,4 +205,101 @@ export async function trocarStatusProjeto(projetoId: number, f: FormData) {
   await supabase.from("projetos").update({ status: txt(f, "status") }).eq("id", projetoId);
   revalidatePath(`/projetos/${projetoId}`);
   revalidatePath("/");
+}
+
+/* ---------- OKRs: editar e excluir ---------- */
+
+const SEM_OKR = "Só o gerente do projeto ou a diretoria editam os OKRs.";
+
+export async function editarObjetivo(projetoId: number, objetivoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const titulo = txt(f, "titulo");
+  if (f.has("titulo") && !titulo) return { erro: "Escreva o objetivo." };
+  const { error, count } = await supabase.from("okr_objetivos").update({
+    ...(titulo ? { titulo } : {}), descricao: txt(f, "descricao"), periodo: txt(f, "periodo"),
+  }, { count: "exact" }).eq("id", objetivoId).eq("projeto_id", projetoId);
+  if (!error && !count) return { erro: SEM_OKR };
+  return fim(projetoId, error, "Objetivo atualizado.");
+}
+
+export async function excluirObjetivo(projetoId: number, objetivoId: number): Promise<Estado> {
+  const { supabase } = await ctx();
+  const { error, count } = await supabase.from("okr_objetivos").delete({ count: "exact" }).eq("id", objetivoId).eq("projeto_id", projetoId);
+  if (!error && !count) return { erro: SEM_OKR };
+  return fim(projetoId, error, "Objetivo excluído.");
+}
+
+export async function editarKR(projetoId: number, krId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const titulo = txt(f, "titulo");
+  const meta = numero(f, "meta");
+  const inicial = numero(f, "valor_inicial") ?? 0;
+  const peso = numero(f, "peso") ?? 1;
+  if (!titulo) return { erro: "Descreva o resultado-chave." };
+  if (meta === null || Number.isNaN(meta) || Number.isNaN(inicial)) return { erro: "Informe início e meta em números." };
+  if (meta === inicial) return { erro: "A meta precisa ser diferente do valor inicial." };
+  if (!(peso > 0)) return { erro: "O peso precisa ser maior que zero." };
+  const { error, count } = await supabase.from("okr_krs").update({
+    titulo, meta, valor_inicial: inicial, unidade: txt(f, "unidade"), prazo: txt(f, "prazo"), peso,
+  }, { count: "exact" }).eq("id", krId).eq("projeto_id", projetoId);
+  if (!error && !count) return { erro: SEM_OKR };
+  return fim(projetoId, error, "Resultado-chave atualizado.");
+}
+
+export async function excluirKR(projetoId: number, krId: number): Promise<Estado> {
+  const { supabase } = await ctx();
+  const { error, count } = await supabase.from("okr_krs").delete({ count: "exact" }).eq("id", krId).eq("projeto_id", projetoId);
+  if (!error && !count) return { erro: SEM_OKR };
+  return fim(projetoId, error, "Resultado-chave excluído.");
+}
+
+/* ---------- Ficha ---------- */
+
+export async function salvarFicha(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const nome = txt(f, "nome");
+  const inicio = txt(f, "inicio"), termino = txt(f, "termino");
+  const previsto = numero(f, "total_previsto"), executado = numero(f, "total_executado");
+  const pipe = txt(f, "pipefy_pipe_id");
+  if (!nome) return { erro: "O projeto precisa de um nome." };
+  if (inicio && termino && termino < inicio) return { erro: "O término não pode ser antes do início." };
+  if (Number.isNaN(previsto) || Number.isNaN(executado)) return { erro: "Previsto e executado precisam ser números." };
+  if (pipe && !/^\d+$/.test(pipe)) return { erro: "O pipe do Pipefy é só o número que aparece no link do pipe." };
+  const { error, count } = await supabase.from("projetos").update({
+    nome, servico: txt(f, "servico"), inicio, termino, total_previsto: previsto, total_executado: executado,
+    interno: f.get("interno") === "on", pipefy_pipe_id: pipe,
+  }, { count: "exact" }).eq("id", projetoId);
+  if (error?.code === "23505") return { erro: "Já existe um projeto com esse nome." };
+  if (!error && !count) return { erro: "Seu perfil não pode editar a ficha deste projeto." };
+  return fim(projetoId, error, "Ficha salva.");
+}
+
+export async function anexarLink(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase, membroId } = await ctx();
+  const link = txt(f, "link_url");
+  if (!link || !/^https:\/\/\S+$/.test(link)) return { erro: "Cole um link que comece com https://" };
+  const tipo = txt(f, "tipo") ?? "escopo";
+  const { error } = await supabase.from("projeto_documentos").insert({
+    projeto_id: projetoId, titulo: txt(f, "titulo") ?? `${tipo[0].toUpperCase()}${tipo.slice(1)} (link)`, tipo, link_url: link, enviado_por: membroId,
+  });
+  return fim(projetoId, error, "Link anexado.");
+}
+
+export async function arquivarProjeto(projetoId: number, arquivar: boolean): Promise<Estado> {
+  const { supabase, membroId } = await ctx();
+  const { error, count } = await supabase.from("projetos").update({
+    arquivado_em: arquivar ? new Date().toISOString() : null, arquivado_por: arquivar ? membroId : null,
+  }, { count: "exact" }).eq("id", projetoId);
+  if (!error && !count) return { erro: "Só a diretoria arquiva projetos." };
+  return fim(projetoId, error, arquivar ? "Projeto arquivado." : "Projeto desarquivado.");
+}
+
+/* ---------- Health score (CS) ---------- */
+
+export async function registrarHealth(projetoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase, membroId } = await ctx();
+  const nota = numero(f, "nota");
+  if (nota === null || !Number.isInteger(nota) || nota < 0 || nota > 100) return { erro: "A nota vai de 0 a 100, sem vírgula." };
+  const { error } = await supabase.from("health_scores").insert({ projeto_id: projetoId, nota, motivo: txt(f, "motivo"), registrado_por: membroId });
+  return fim(projetoId, error, "Health score registrado.");
 }

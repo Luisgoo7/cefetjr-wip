@@ -4,7 +4,7 @@ export type KR = {
   id: number; objetivo_id: number; titulo: string; unidade: string | null;
   valor_inicial: number; meta: number; valor_atual: number | null; peso: number; prazo: string | null; created_at?: string;
 };
-export type Objetivo = { id: number; titulo: string; descricao: string | null; periodo: string | null };
+export type Objetivo = { id: number; titulo: string; descricao: string | null; periodo: string | null; pipefy_card_id?: string | null };
 export type Checkin = {
   id: number; kr_id: number; valor: number; comentario: string | null; confianca: number | null;
   registrado_em: string; registrado_por: number | null; membros?: { nome: string } | null;

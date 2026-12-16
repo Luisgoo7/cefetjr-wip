@@ -3,11 +3,11 @@ import { notFound } from "next/navigation";
 import { Topo } from "@/components/Topo";
 import { Regua } from "@/components/Regua";
 import { FormAcao } from "@/components/FormAcao";
-import { UploadDocumento } from "@/components/UploadDocumento";
-import { UploadLogo } from "@/components/UploadLogo";
+import { LerMais } from "@/components/LerMais";
+import { SeloHealth } from "@/components/Health";
 import { LogoProjeto } from "@/components/LogoProjeto";
 import { AbaOkrs } from "./AbaOkrs";
-import { EquipeEditavel } from "./EquipeEditavel";
+import { AbaFicha, type DadosFicha, type Doc } from "./AbaFicha";
 import { SelectAuto } from "@/components/SelectAuto";
 import { DashboardProjeto, type ItemDash } from "@/components/DashboardProjeto";
 import { progressoObjetivo, type KR } from "@/lib/okr";
@@ -15,7 +15,7 @@ import { acessoTotal, exigirEu } from "@/lib/sessao";
 import { COR_STATUS, STATUS_PROJETO, data, dataHora, num } from "@/lib/formato";
 import {
   adicionarItemEscopo, adicionarRegistro, atualizarIndicadores, criarIndicador,
-  mudarStatusItem, registrarAvaliacao, registrarMedicao, salvarDriveEtapa, salvarDriveProjeto, trocarStatusProjeto,
+  mudarStatusItem, registrarAvaliacao, registrarHealth, registrarMedicao, salvarDriveEtapa, trocarStatusProjeto,
 } from "./actions";
 
 type Item = { drive_url?: string | null; id: number; pai_id: number | null; tipo: string; titulo: string; prazo: string | null; status: string; peso: number; descricao: string | null; origem?: string; pipefy_url?: string | null };
@@ -35,16 +35,16 @@ const MARCA_REG: Record<string, string> = {
 };
 
 export default async function Projeto({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ aba?: string; editar?: string }>;
+  params: Promise<{ id: string }>; searchParams: Promise<{ aba?: string; editar?: string; aviso?: string }>;
 }) {
   const { id: idTxt } = await params;
   const sp = await searchParams;
   const pedida = sp.aba;
-  const aba = pedida === "okrs" || pedida === "diario" || pedida === "registro" ? pedida : "geral";
+  const aba = pedida === "ficha" || pedida === "okrs" || pedida === "diario" || pedida === "registro" ? pedida : "geral";
   const id = Number(idTxt);
-  const { supabase, eu } = await exigirEu();
+  const { supabase, eu, pode } = await exigirEu();
 
-  const [{ data: p }, { data: equipe }, { data: itens }, { data: docs }, { data: avaliacoes }, { data: indicadores }, { data: registros }] =
+  const [{ data: p }, { data: equipe }, { data: itens }, { data: docs }, { data: avaliacoes }, { data: indicadores }, { data: registros }, { data: healths }] =
     await Promise.all([
       supabase.from("painel_projetos").select("*").eq("projeto_id", id).maybeSingle(),
       supabase.from("projeto_membros").select("funcao, membro_id, origem, membros(nome, papel)").eq("projeto_id", id),
@@ -53,18 +53,22 @@ export default async function Projeto({ params, searchParams }: {
       supabase.from("avaliacoes_cs").select("*").eq("projeto_id", id).order("registrado_em", { ascending: false }),
       supabase.from("indicadores_personalizados").select("*, indicador_medicoes(valor, referencia)").eq("projeto_id", id).order("created_at"),
       supabase.from("projeto_registros").select("*, membros(nome)").eq("projeto_id", id).order("criado_em", { ascending: false }).limit(200),
+      supabase.from("health_scores").select("*, membros(nome)").eq("projeto_id", id).order("registrado_em", { ascending: false }).limit(20),
     ]);
   if (!p) notFound();
 
-  const { data: proj } = await supabase.from("projetos").select("pipefy_pipe_id, pipefy_sincronizado_em, drive_url").eq("id", id).maybeSingle();
+  const { data: proj } = await supabase.from("projetos").select("pipefy_pipe_id, pipefy_sincronizado_em, drive_url, origem").eq("id", id).maybeSingle();
   const meu = (f: string) => (equipe ?? []).some((e) => e.membro_id === eu.membro_id && e.funcao === f);
   const total = acessoTotal(eu.papel);
   const ehGerente = total || (eu.papel === "gerente" && meu("gerente"));
   const ehCS = total || (eu.papel === "cs" && meu("cs"));
   const podeAtualizar = ehGerente || ehCS;
-  const editar = podeAtualizar && sp.editar === "1";
+  const podeEscopo = podeAtualizar && pode("escopo");
+  const podeDocs = ehGerente && pode("documentos");
+  const podeSatisfacao = ehCS && pode("satisfacao");
+  const editar = podeEscopo && sp.editar === "1";
 
-  const { data: membrosLista } = total
+  const { data: membrosLista } = total && aba === "ficha"
     ? await supabase.from("membros").select("id, nome, papel, ativo").order("nome")
     : { data: [] };
   const todosMembros = (membrosLista ?? []) as { id: number; nome: string; papel: import("@/lib/sessao").Papel; ativo: boolean }[];
@@ -83,6 +87,7 @@ export default async function Projeto({ params, searchParams }: {
 
   const links = new Map<number, string>();
   await Promise.all((docs ?? []).map(async (d) => {
+    if (d.link_url) { links.set(d.id, d.link_url); return; }
     const { data: s } = await supabase.storage.from("projetos").createSignedUrl(d.storage_path, 3600);
     if (s?.signedUrl) links.set(d.id, s.signedUrl);
   }));
@@ -95,6 +100,9 @@ export default async function Projeto({ params, searchParams }: {
   const macros = lista.filter((i) => i.tipo === "macroetapa");
   const soltas = lista.filter((i) => i.tipo === "entrega" && !i.pai_id);
   const filhos = (m: number) => lista.filter((i) => i.pai_id === m);
+  // etapa atual = primeira macroetapa que ainda tem entrega em aberto
+  const aberto = (i: Item) => i.status !== "concluido" && i.status !== "cancelado";
+  const etapaAtual = macros.find((m) => filhos(m.id).some(aberto))?.titulo ?? null;
   const porFuncao = (["gerente", "cs", "consultor", "de_mentor", "orientador"] as const)
     .map((f) => [f, (equipe ?? []).filter((e) => e.funcao === f).map((e) => (e.membros as unknown as { nome: string })?.nome)] as const)
     .filter(([, n]) => n.length);
@@ -107,9 +115,9 @@ export default async function Projeto({ params, searchParams }: {
         <span className="rotulo">prazo {data(i.prazo)}{Number(i.peso) !== 1 ? ` · peso ${i.peso}` : ""}
           {i.pipefy_url && <> · <a href={i.pipefy_url} target="_blank" rel="noreferrer" className="!text-traco hover:underline underline-offset-4">card no Pipefy ↗</a></>}</span>
       </span>
-      {podeAtualizar && i.origem !== "pipefy" ? (
+      {podeEscopo && i.origem !== "pipefy" ? (
         <SelectAuto acao={mudarStatusItem.bind(null, id, i.id)} nome="status" valor={i.status}
-          opcoes={Object.entries(STATUS_ITEM)} rotulo={`Status de ${i.titulo}`} className="!w-36" />
+          opcoes={Object.entries(STATUS_ITEM)} rotulo={`Status de ${i.titulo}`} className="!w-32 sm:!w-36 shrink-0" />
       ) : (
         <span className="text-sm text-grafite">{STATUS_ITEM[i.status]}</span>
       )}
@@ -124,13 +132,13 @@ export default async function Projeto({ params, searchParams }: {
 
         {/* cabeçalho */}
         <header className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0 flex gap-5 items-start">
+          <div className="min-w-0 flex gap-4 sm:gap-5 items-start">
             <div className="shrink-0 space-y-2">
-              <LogoProjeto url={logoUrl} nome={p.nome} className="w-28 h-28 rounded-[20px]" />
+              <LogoProjeto url={logoUrl} nome={p.nome} className="w-16 h-16 sm:w-28 sm:h-28 text-[0.6rem] sm:text-base rounded-[14px] sm:rounded-[20px]" />
             </div>
             <div className="min-w-0">
             <p className="rotulo">{p.servico ?? "serviço não informado"}{p.interno ? " · projeto interno" : ""}</p>
-            <h1 className="titulo text-4xl md:text-5xl mt-1">{p.nome}</h1>
+            <h1 className="titulo text-3xl sm:text-4xl md:text-5xl mt-1">{p.nome}</h1>
             <p className="text-grafite mt-2 text-sm">
               {data(p.inicio)} → {data(p.termino)} · previsto {num(p.total_previsto)} · executado {num(p.total_executado)}
               {proj?.pipefy_pipe_id && (
@@ -143,25 +151,14 @@ export default async function Projeto({ params, searchParams }: {
                 <IconeDrive /> Pasta do projeto no Drive ↗
               </a>
             )}
-            {ehGerente && (
-              <details className="mt-3 max-w-md group">
-                <summary className="rotulo cursor-pointer hover:!text-tinta list-none">⚙ configurar projeto (logo e Drive)</summary>
-                <div className="mt-3 space-y-4 rounded-[12px] border border-linha bg-folha p-4">
-                  <UploadLogo projetoId={id} temLogo={!!p.logo_path} />
-                  <FormAcao acao={salvarDriveProjeto.bind(null, id)} botao="Salvar link" limpar={false}>
-                    <p className="rotulo mb-1">Pasta do projeto no Google Drive</p>
-                    <input name="drive_url" type="url" defaultValue={proj?.drive_url ?? ""} placeholder="https://drive.google.com/drive/folders/…" aria-label="Link da pasta do projeto no Google Drive" />
-                    <p className="text-xs text-grafite mt-1">Deixe vazio e salve para remover.</p>
-                  </FormAcao>
-                </div>
-              </details>
-            )}
             </div>
           </div>
-          <div className="text-right">
-            <span className={`inline-block text-sm px-3 py-1 rounded ${COR_STATUS[p.status ?? ""] ?? "bg-linha"}`}>{p.status ?? "sem status"}</span>
-            {podeAtualizar && (
-              <div className="mt-2">
+          <div className="flex flex-wrap items-center gap-2 sm:block sm:text-right">
+            {!(podeAtualizar && pode("status")) && <span className={`inline-block text-sm px-3 py-1 rounded ${COR_STATUS[p.status ?? ""] ?? "bg-linha"}`}>{p.status ?? "sem status"}</span>}
+            {p.arquivado_em && <span className="ml-2 inline-block text-sm px-3 py-1 rounded bg-linha text-grafite">Arquivado</span>}
+            {p.health_atual !== null && <div className="sm:mt-2"><SeloHealth nota={p.health_atual} /></div>}
+            {podeAtualizar && pode("status") && (
+              <div className="sm:mt-2">
                 <SelectAuto acao={trocarStatusProjeto.bind(null, id)} nome="status" valor={p.status ?? ""}
                   opcoes={STATUS_PROJETO.map((s) => [s, s] as [string, string])} rotulo="Mudar status do projeto" className="!w-44" />
               </div>
@@ -170,19 +167,15 @@ export default async function Projeto({ params, searchParams }: {
         </header>
 
         {/* equipe */}
-        {total ? (
-          <EquipeEditavel projetoId={id} equipe={(equipe ?? []) as never} membros={todosMembros} />
-        ) : (
-          <section className="flex flex-wrap gap-x-8 gap-y-2">
-            {porFuncao.map(([f, nomes]) => (
-              <div key={f}><p className="rotulo">{FUNCAO[f]}</p><p className="text-sm">{nomes.join(", ")}</p></div>
-            ))}
-          </section>
-        )}
+        <section className="flex flex-wrap gap-x-8 gap-y-2">
+          {porFuncao.map(([f, nomes]) => (
+            <div key={f}><p className="rotulo">{FUNCAO[f]}</p><p className="text-sm">{nomes.join(", ")}</p></div>
+          ))}
+        </section>
 
         {/* abas */}
-        <nav className="flex gap-1 border-b border-linha" aria-label="Seções do projeto">
-          {[["geral", "Visão geral"], ["okrs", "OKRs"], ["diario", "Diário"], ["registro", "Registro"]].map(([k, rot]) => (
+        <nav className="flex gap-1 border-b border-linha overflow-x-auto overflow-y-hidden whitespace-nowrap [scrollbar-width:none]" aria-label="Seções do projeto">
+          {[["geral", "Visão geral"], ["ficha", "Ficha"], ["okrs", "OKRs"], ["diario", "Diário"], ["registro", "Registro"]].map(([k, rot]) => (
             <Link key={k} href={k === "geral" ? `/projetos/${id}` : `/projetos/${id}?aba=${k}`}
               aria-current={aba === k ? "page" : undefined}
               className={`px-4 py-2.5 -mb-px border-b-2 text-sm font-semibold ${aba === k ? "border-traco text-tinta" : "border-transparent text-grafite hover:text-tinta"}`}>
@@ -191,8 +184,17 @@ export default async function Projeto({ params, searchParams }: {
           ))}
         </nav>
 
+        {sp.aviso === "incompleto" && (
+          <p role="alert" className="cartao p-4 text-sm">O projeto foi criado, mas parte da equipe ou dos links não foi salva. Confira e complete aqui na ficha.</p>
+        )}
+        {aba === "ficha" && (
+          <AbaFicha projetoId={id} docs={(docs ?? []) as Doc[]} links={links} equipe={(equipe ?? []) as never} membros={todosMembros} etapa={etapaAtual}
+            d={{ ...p, drive_url: proj?.drive_url ?? null, pipefy_pipe_id: proj?.pipefy_pipe_id ?? null, origem: proj?.origem ?? "app" } as DadosFicha}
+            pode={{ dados: total && pode("projeto"), drive: ehGerente && pode("projeto"), documentos: podeDocs, equipe: total && pode("equipe"), arquivar: total }} />
+        )}
+
         {aba === "okrs" && (
-          <AbaOkrs supabase={supabase} projetoId={id} podeEditar={ehGerente} podeCheckin={ehGerente || ehCS} />
+          <AbaOkrs supabase={supabase} projetoId={id} podeEditar={ehGerente && pode("okrs")} podeCheckin={podeAtualizar && pode("checkin")} />
         )}
 
         {aba === "geral" && (<>
@@ -201,7 +203,7 @@ export default async function Projeto({ params, searchParams }: {
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div className="flex items-baseline gap-3">
               <h2 className="titulo text-2xl font-bold">Escopo</h2>
-              {podeAtualizar && (
+              {podeEscopo && (
                 <Link href={editar ? `/projetos/${id}` : `/projetos/${id}?editar=1`} scroll={false}
                   className={`btn !py-1 !px-3 ${editar ? "" : "btn-linha"}`}>{editar ? "Concluir edição" : "Editar escopo"}</Link>
               )}
@@ -214,7 +216,7 @@ export default async function Projeto({ params, searchParams }: {
           <div className="mt-6 mb-2"><Regua itens={lista} inicio={p.inicio} termino={p.termino} avanco={p.avanco_pct} /></div>
           <div className="flex justify-between rotulo"><span>{data(p.inicio)}</span><span>{data(p.termino)}</span></div>
 
-          <div className="mt-5 grid lg:grid-cols-[minmax(0,1fr)_20rem] gap-6">
+          <div className="mt-5 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-6">
             <div>
               {macros.map((m) => (
                 <div key={m.id} className="mb-4">
@@ -234,7 +236,7 @@ export default async function Projeto({ params, searchParams }: {
                 </div>
               ))}
               {soltas.length > 0 && <ul>{soltas.map((i) => <LinhaItem key={i.id} i={i} />)}</ul>}
-              {!lista.length && <p className="text-sm text-grafite">{podeAtualizar ? "Clique em Editar escopo para anexar o documento e quebrar em macroetapas e entregas — é isso que desenha a régua." : "O gerente ainda não estruturou o escopo."}</p>}
+              {!lista.length && <p className="text-sm text-grafite">{podeEscopo ? "Clique em Editar escopo para criar as macroetapas e entregas." : "O gerente ainda não estruturou o escopo."}</p>}
             </div>
 
             <aside className="space-y-5">
@@ -246,8 +248,8 @@ export default async function Projeto({ params, searchParams }: {
                     <span className="rotulo">v{escopoAtual.versao} · {dataHora(escopoAtual.enviado_em)}</span>
                   </a>
                 ) : <p className="text-sm text-grafite">Nenhum escopo anexado.</p>}
+                {podeDocs && <Link href={`/projetos/${id}?aba=ficha`} className="inline-block mt-2 text-sm font-semibold text-petroleo underline-offset-4 hover:underline">{escopoAtual ? "Trocar escopo na Ficha" : "Anexar escopo na Ficha"}</Link>}
               </div>
-              {editar && ehGerente && <UploadDocumento projetoId={id} />}
               {editar && (
                 <FormAcao acao={adicionarItemEscopo.bind(null, id)} botao="Adicionar ao escopo" className="space-y-2 border-t border-linha pt-4">
                   <p className="rotulo">Nova entrega / macroetapa</p>
@@ -271,14 +273,14 @@ export default async function Projeto({ params, searchParams }: {
 
 
         <DashboardProjeto itens={lista as unknown as ItemDash[]} inicio={p.inicio} termino={p.termino}
-          registros={registros ?? []} avaliacoes={avaliacoes ?? []} okrs={okrsDash} indicadores={indicadores ?? []} />
+          registros={registros ?? []} avaliacoes={avaliacoes ?? []} okrs={okrsDash} indicadores={indicadores ?? []} health={healths?.[0] ?? null} />
         </>)}
 
         {aba === "diario" && (
           <section className="cartao p-5 max-w-4xl">
             <h2 className="titulo text-2xl font-bold">Diário do projeto</h2>
             <p className="text-sm text-grafite">Tudo o que aconteceu no projeto, do mais recente ao mais antigo.</p>
-            {(ehGerente || ehCS) && (
+            {podeAtualizar && pode("diario") && (
               <FormAcao acao={adicionarRegistro.bind(null, id)} botao="Registrar" className="mt-4 space-y-2">
                 <div className="grid sm:grid-cols-[10rem_1fr_9rem] gap-2">
                   <select name="tipo" aria-label="Tipo de registro" defaultValue="nota">
@@ -291,15 +293,17 @@ export default async function Projeto({ params, searchParams }: {
               </FormAcao>
             )}
             <ol className="mt-5 relative border-l border-linha ml-1.5">
-              {(registros ?? []).map((r) => (
-                <li key={r.id} className="pl-5 pb-4 relative">
-                  <span className={`absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full ${MARCA_REG[r.tipo] ?? "bg-grafite"}`} />
-                  <p className="rotulo">{TIPO_REG[r.tipo] ?? r.tipo} · {dataHora(r.criado_em)}{r.membros?.nome ? ` · ${r.membros.nome}` : r.origem === "planilha" ? " · planilha" : ""}</p>
-                  <p className="text-sm font-medium">{r.titulo}</p>
-                  {r.descricao && <p className="text-sm text-grafite whitespace-pre-line">{r.descricao}</p>}
-                </li>
-              ))}
+              {(registros ?? []).slice(0, 15).map((r) => <LinhaRegistro key={r.id} r={r} />)}
+              {!registros?.length && <li className="pl-5 text-sm text-grafite">Nenhum registro ainda.</li>}
             </ol>
+            {(registros ?? []).length > 15 && (
+              <details className="group">
+                <summary className="btn btn-linha list-none group-open:hidden">Ver mais {(registros ?? []).length - 15} registros</summary>
+                <ol className="relative border-l border-linha ml-1.5">
+                  {(registros ?? []).slice(15).map((r) => <LinhaRegistro key={r.id} r={r} />)}
+                </ol>
+              </details>
+            )}
           </section>
         )}
 
@@ -316,13 +320,13 @@ export default async function Projeto({ params, searchParams }: {
               <ul className="mt-3 text-sm divide-y divide-linha">
                 {(avaliacoes ?? []).map((a) => (
                   <li key={a.id} className="py-1.5 flex justify-between gap-2">
-                    <span>{String(a.tipo).toUpperCase()} <span className="rotulo">{a.etapa}{a.origem === "planilha" ? " · planilha" : ""}</span></span>
+                    <span>{String(a.tipo).toUpperCase()} <span className="rotulo">{a.etapa === "intermediaria" ? "intermediária" : a.etapa}{a.origem === "planilha" ? " · planilha" : ""}</span></span>
                     <span className="font-semibold tabular-nums">{num(a.valor, 2)}</span>
                   </li>
                 ))}
                 {!avaliacoes?.length && <li className="py-1.5 text-grafite">Nenhuma avaliação registrada.</li>}
               </ul>
-              {ehCS && (
+              {podeSatisfacao && (
                 <FormAcao acao={registrarAvaliacao.bind(null, id)} botao="Registrar avaliação" className="mt-4 space-y-2">
                   <div className="grid grid-cols-3 gap-2">
                     <select name="tipo" aria-label="Indicador"><option value="nps">NPS</option><option value="csat">C-SAT</option><option value="ces">CES</option></select>
@@ -332,7 +336,7 @@ export default async function Projeto({ params, searchParams }: {
                   <input name="observacao" placeholder="Observação (opcional)" aria-label="Observação" />
                 </FormAcao>
               )}
-              {ehCS && (
+              {podeSatisfacao && (
                 <FormAcao acao={atualizarIndicadores.bind(null, id)} botao="Salvar IDP / OKR" limpar={false} className="mt-4 border-t border-linha pt-4">
                   <div className="grid grid-cols-3 gap-2">
                     <label><span className="rotulo">IDP</span><input name="idp" defaultValue={p.idp ?? ""} inputMode="decimal" /></label>
@@ -357,7 +361,7 @@ export default async function Projeto({ params, searchParams }: {
                       </div>
                       <p className="rotulo">{ind.meta !== null ? `meta ${num(ind.meta, 2)} · ` : ""}{ind.sentido === "menor_melhor" ? "menor é melhor" : "maior é melhor"}{ind.periodicidade ? ` · ${ind.periodicidade}` : ""}</p>
                       {ind.formula && <p className="text-xs text-grafite mt-1">{ind.formula}</p>}
-                      {(ehGerente || ehCS) && (
+                      {podeAtualizar && pode("medicoes") && (
                         <FormAcao acao={registrarMedicao.bind(null, id, ind.id)} botao="Medir" className="mt-2 grid grid-cols-2 gap-2">
                           <input name="valor" inputMode="decimal" placeholder="Valor" aria-label={`Medição de ${ind.nome}`} />
                           <input name="referencia" type="date" aria-label="Referência" />
@@ -368,7 +372,7 @@ export default async function Projeto({ params, searchParams }: {
                 })}
                 {!indicadores?.length && <li className="text-sm text-grafite">Nenhum indicador personalizado.</li>}
               </ul>
-              {ehGerente && (
+              {ehGerente && pode("indicadores") && (
                 <FormAcao acao={criarIndicador.bind(null, id)} botao="Criar indicador" className="mt-4 space-y-2 border-t border-linha pt-4">
                   <div className="grid grid-cols-[1fr_5rem] gap-2">
                     <input name="nome" placeholder="Nome do indicador" aria-label="Nome do indicador" />
@@ -383,23 +387,48 @@ export default async function Projeto({ params, searchParams }: {
                 </FormAcao>
               )}
             </section>
-            {/* documentos */}
+            {/* health score */}
             <section className="cartao p-5">
-              <h2 className="titulo text-xl font-bold">Documentos</h2>
-              <ul className="mt-3 text-sm divide-y divide-linha">
-                {(docs ?? []).map((d) => (
-                  <li key={d.id} className="py-2 flex justify-between gap-2">
-                    <a href={links.get(d.id)} target="_blank" rel="noreferrer" className="hover:underline underline-offset-4 truncate">{d.titulo}</a>
-                    <span className="rotulo shrink-0">{d.tipo} v{d.versao}{d.atual ? "" : " · antiga"}</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="titulo text-xl font-bold">Health score</h2>
+                {healths?.[0] && <SeloHealth nota={healths[0].nota} />}
+              </div>
+              <p className="text-sm text-grafite mt-1">Saúde da relação com o cliente, de 0 a 100. A partir de 70 é saudável; abaixo de 40, crítico.</p>
+              {podeSatisfacao && (
+                <FormAcao acao={registrarHealth.bind(null, id)} botao="Registrar health score" className="mt-4">
+                  <div className="grid grid-cols-[6rem_1fr] gap-2">
+                    <input name="nota" type="number" min="0" max="100" step="1" placeholder="Nota" aria-label="Nota de 0 a 100" />
+                    <input name="motivo" placeholder="Por que essa nota?" aria-label="Motivo da nota" />
+                  </div>
+                </FormAcao>
+              )}
+              <ul className="mt-4 text-sm divide-y divide-linha">
+                {(healths ?? []).slice(0, 6).map((h) => (
+                  <li key={h.id} className="py-2">
+                    <div className="flex justify-between gap-2"><span className="text-grafite">{dataHora(h.registrado_em)}{h.membros?.nome ? ` · ${h.membros.nome}` : ""}</span><span className="font-semibold tabular-nums">{h.nota}</span></div>
+                    {h.motivo && <LerMais texto={h.motivo} limite={120} />}
                   </li>
                 ))}
-                {!docs?.length && <li className="py-2 text-grafite">Nenhum documento.</li>}
+                {!healths?.length && <li className="py-2 text-grafite">Nenhum health score registrado.</li>}
               </ul>
             </section>
           </div>
         )}
       </main>
     </>
+  );
+}
+
+type Registro = { id: number; tipo: string; titulo: string; descricao: string | null; criado_em: string; origem: string; membros: { nome: string } | null };
+
+function LinhaRegistro({ r }: { r: Registro }) {
+  return (
+    <li className="pl-5 pb-4 relative">
+      <span className={`absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full ${MARCA_REG[r.tipo] ?? "bg-grafite"}`} />
+      <p className="rotulo">{TIPO_REG[r.tipo] ?? r.tipo} · {dataHora(r.criado_em)}{r.membros?.nome ? ` · ${r.membros.nome}` : r.origem === "planilha" ? " · planilha" : ""}</p>
+      <p className="text-sm font-medium"><LerMais texto={r.titulo} /></p>
+      {r.descricao && <p className="text-sm text-grafite"><LerMais texto={r.descricao} /></p>}
+    </li>
   );
 }
 

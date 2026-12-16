@@ -3,20 +3,22 @@ import { Topo } from "@/components/Topo";
 import { Regua, type ItemRegua } from "@/components/Regua";
 import { LogoProjeto } from "@/components/LogoProjeto";
 import { Dashboard } from "@/components/Dashboard";
+import { IndicadoresGerais } from "@/components/IndicadoresGerais";
+import { SeloHealth } from "@/components/Health";
 import { progressoObjetivo, type KR } from "@/lib/okr";
 import { acessoTotal, exigirEu } from "@/lib/sessao";
 import { COR_STATUS, STATUS_PROJETO, num } from "@/lib/formato";
 
 type Linha = {
   projeto_id: number; nome: string; status: string | null; servico: string | null; inicio: string | null; termino: string | null;
-  interno: boolean; gerentes: string | null; cs: string | null; escopo_arquivo: string | null;
+  interno: boolean; gerentes: string | null; cs: string | null; escopo_documento_id: number | null; arquivado_em: string | null; health_atual: number | null;
   total_itens: number; concluidos: number; atrasados: number; avanco_pct: number | null; proximo_prazo: string | null;
   nps_atual: number | null; csat_atual: number | null; ces_atual: number | null; idp: number | null;
   total_registros: number; ultimo_registro_em: string | null; logo_path: string | null;
 };
 
-export default async function Painel({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; vista?: string }> }) {
-  const { supabase, eu } = await exigirEu();
+export default async function Painel({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; vista?: string; arquivados?: string }> }) {
+  const { supabase, eu, pode } = await exigirEu();
   const sp = await searchParams;
   const vista = sp.vista === "dashboard" ? "dashboard" : "projetos";
   const status = vista === "dashboard" ? undefined : sp.status;
@@ -25,13 +27,26 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
   let consulta = supabase.from("painel_projetos").select("*").order("status").order("nome");
   if (status) consulta = consulta.eq("status", status);
   if (q) consulta = consulta.ilike("nome", `%${q}%`);
+  const arquivados = vista === "projetos" && sp.arquivados === "1";
+  consulta = arquivados ? consulta.not("arquivado_em", "is", null) : consulta.is("arquivado_em", null);
   const { data: linhas = [] } = await consulta.returns<Linha[]>();
   const ids = (linhas ?? []).map((l) => l.projeto_id);
-  const { data: itens = [] } = ids.length
-    ? await supabase.from("escopo_itens").select("id, projeto_id, titulo, prazo, status, tipo").in("projeto_id", ids)
-    : { data: [] };
-  const porProjeto = new Map<number, ItemRegua[]>();
-  (itens ?? []).forEach((i: ItemRegua & { projeto_id: number }) => porProjeto.set(i.projeto_id, [...(porProjeto.get(i.projeto_id) ?? []), i]));
+  // a API devolve no máximo 1000 linhas por consulta: busca o escopo em páginas
+  type ItemEscopo = ItemRegua & { projeto_id: number; pai_id: number | null };
+  const itens: ItemEscopo[] = [];
+  for (let de = 0; ids.length; de += 1000) {
+    const { data: pag } = await supabase.from("escopo_itens").select("id, projeto_id, pai_id, titulo, prazo, status, tipo")
+      .in("projeto_id", ids).order("ordem").order("id").range(de, de + 999);
+    itens.push(...((pag ?? []) as ItemEscopo[]));
+    if ((pag ?? []).length < 1000) break;
+  }
+  const porProjeto = new Map<number, ItemEscopo[]>();
+  itens.forEach((i) => porProjeto.set(i.projeto_id, [...(porProjeto.get(i.projeto_id) ?? []), i]));
+  /** primeira macroetapa com entrega em aberto */
+  const etapa = (pid: number) => {
+    const l = porProjeto.get(pid) ?? [];
+    return l.find((m) => m.tipo === "macroetapa" && l.some((i) => i.pai_id === m.id && i.status !== "concluido" && i.status !== "cancelado"))?.titulo;
+  };
 
   const L = linhas ?? [];
   // logos dos clientes (bucket privado → URLs assinadas em lote)
@@ -50,13 +65,17 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
   // dados extras do dashboard (só quando a aba está aberta)
   let okrDash: { id: number; nome: string; pct: number; krs: number }[] = [];
   let semanas: { inicio: string; total: number }[] = [];
+  const podeGerais = total || eu.papel === "gerente";
+  const { data: gerais } = vista === "dashboard" && podeGerais
+    ? await supabase.from("indicadores_personalizados").select("id, nome, unidade, formula, meta, sentido, periodicidade, indicador_medicoes(valor, referencia)").is("projeto_id", null).order("nome")
+    : { data: [] };
   if (vista === "dashboard" && ids.length) {
     const desde = new Date();
     desde.setHours(0, 0, 0, 0);
     desde.setDate(desde.getDate() - ((desde.getDay() + 6) % 7) - 7 * 7); // segunda-feira de 8 semanas atrás
     const [{ data: krs }, { data: regs }] = await Promise.all([
       supabase.from("okr_krs").select("projeto_id, objetivo_id, valor_inicial, meta, valor_atual, peso").in("projeto_id", ids),
-      supabase.from("projeto_registros").select("criado_em").neq("tipo", "criacao").gte("criado_em", desde.toISOString()),
+      supabase.from("projeto_registros").select("criado_em").in("projeto_id", ids).neq("tipo", "criacao").gte("criado_em", desde.toISOString()),
     ]);
     const porProj = new Map<number, KR[]>();
     (krs ?? []).forEach((k) => porProj.set(k.projeto_id, [...(porProj.get(k.projeto_id) ?? []), k as unknown as KR]));
@@ -86,10 +105,14 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
                 {total ? <>Todos os projetos, <span className="destaque">num só lugar.</span></> : <>Seus <span className="destaque">projetos.</span></>}
               </h1>
             </div>
-            <form className="w-full sm:w-72">
+            <div className="w-full sm:w-auto flex flex-wrap gap-2 items-center">
+            {total && pode("novo_projeto") && <Link href="/projetos/novo" className="btn !bg-turquesa !text-tinta hover:!bg-white">Novo projeto</Link>}
+            <form className="flex-1 min-w-48 sm:w-72">
               <input name="q" defaultValue={q} placeholder="Buscar projeto" aria-label="Buscar projeto"
                 className="!bg-white/10 !border-white/20 !text-white placeholder:!text-white/50" />
+              {arquivados && <input type="hidden" name="arquivados" value="1" />}
             </form>
+            </div>
           </div>
 
           {total && (
@@ -97,7 +120,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
               {[
                 ["Em andamento", L.filter((l) => l.status === "Em andamento").length],
                 ["Entregas atrasadas", L.filter((l) => l.status === "Em andamento").reduce((a, l) => a + Number(l.atrasados ?? 0), 0)],
-                ["Sem escopo anexado", L.filter((l) => l.status === "Em andamento" && !l.escopo_arquivo).length],
+                ["Sem escopo anexado", L.filter((l) => l.status === "Em andamento" && !l.escopo_documento_id).length],
                 ["NPS médio", num(media("nps_atual"), 1)],
                 ["C-SAT médio", num(media("csat_atual"), 1)],
               ].map(([rotulo, valor]) => (
@@ -120,19 +143,21 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
         {vista === "dashboard" ? (
           <div className="mt-5">
             <Dashboard linhas={L} okr={okrDash} semanas={semanas} />
+            {podeGerais && <IndicadoresGerais indicadores={gerais ?? []} podeCriar={pode("indicadores")} podeMedir={pode("medicoes")} />}
           </div>
         ) : (<>
         <nav className="mt-5 flex flex-wrap gap-2 text-sm" aria-label="Filtrar por status">
-          <Link href="/" className={`px-3 py-1 rounded-full border ${!status ? "bg-petroleo text-white border-petroleo" : "border-linha bg-folha"}`}>Todos</Link>
+          <Link href="/" className={`px-3 py-1 rounded-full border ${!status && !arquivados ? "bg-petroleo text-white border-petroleo" : "border-linha bg-folha"}`}>Todos</Link>
           {STATUS_PROJETO.map((s) => (
             <Link key={s} href={`/?status=${encodeURIComponent(s)}`}
               className={`px-3 py-1 rounded-full border ${status === s ? "bg-petroleo text-white border-petroleo" : "border-linha bg-folha"}`}>{s}</Link>
           ))}
+          <Link href="/?arquivados=1" className={`px-3 py-1 rounded-full border ${arquivados ? "bg-petroleo text-white border-petroleo" : "border-dashed border-grafite/50 bg-folha"}`}>Arquivados</Link>
         </nav>
 
         {L.length === 0 && (
           <p className="cartao mt-4 p-8 text-center text-grafite">
-            {q || status ? "Nenhum projeto com esse filtro." : "Você ainda não está em nenhum projeto. Quando a diretoria te colocar como gerente ou CS, ele aparece aqui."}
+            {arquivados ? "Nenhum projeto arquivado. Para arquivar, abra a ficha do projeto." : q || status ? "Nenhum projeto com esse filtro." : "Você ainda não está em nenhum projeto. Quando a diretoria te colocar como gerente ou CS, ele aparece aqui."}
           </p>
         )}
         <ul className="mt-5 grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -146,12 +171,14 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
                   <span className={`absolute top-3 left-3 text-xs font-semibold px-2.5 py-1 rounded-full shadow-sm ${COR_STATUS[l.status ?? ""] ?? "bg-linha"}`}>
                     {l.status ?? "sem status"}
                   </span>
+                  {l.health_atual !== null && <SeloHealth nota={l.health_atual} className="absolute bottom-3 left-3 shadow-sm" />}
                   {l.interno && <span className="absolute top-3 right-3 selo !bg-tinta/80">interno</span>}
                 </div>
                 <div className="p-5 flex flex-col gap-4 flex-1">
                   <div className="min-w-0">
                     <h2 className="titulo text-xl leading-tight group-hover:text-traco transition-colors">{l.nome}</h2>
                     <p className="text-sm text-grafite mt-1 line-clamp-1">{l.servico ?? "serviço não informado"}</p>
+                    {etapa(l.projeto_id) && l.status === "Em andamento" && <p className="text-sm mt-1 line-clamp-1">Etapa: <span className="font-medium">{etapa(l.projeto_id)}</span></p>}
                   </div>
                   <div>
                     <Regua compacta itens={porProjeto.get(l.projeto_id) ?? []} inicio={l.inicio} termino={l.termino} avanco={l.avanco_pct} />

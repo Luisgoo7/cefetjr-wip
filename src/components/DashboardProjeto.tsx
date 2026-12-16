@@ -1,4 +1,5 @@
 import { data, num } from "@/lib/formato";
+import { SeloHealth } from "./Health";
 
 /**
  * Dashboard de um projeto (estilo painel de BI): faixa de KPIs + grade de gráficos.
@@ -52,6 +53,7 @@ function Medidores({ itens, cor, vazio }: {
 
 /** Curva de entregas: degraus acumulados de entregas previstas (pelo prazo) e concluídas (pela data de conclusão). */
 function CurvaEntregas({ entregas, inicio, termino }: { entregas: ItemDash[]; inicio: string | null; termino: string | null }) {
+  // eslint-disable-next-line react-hooks/purity -- componente de servidor, renderizado por requisição
   const hoje = Date.now();
   const prazos = entregas.filter((e) => e.prazo).map((e) => ts(e.prazo!));
   const feitas = entregas.filter((e) => e.status === "concluido")
@@ -124,12 +126,14 @@ const ORDEM_STATUS = [
   ["cancelado", "Cancelada", "#e6ecec"],
 ] as const;
 
-export function DashboardProjeto({ itens, inicio, termino, registros, avaliacoes, okrs, indicadores }: {
+export function DashboardProjeto({ itens, inicio, termino, registros, avaliacoes, okrs, indicadores, health }: {
   itens: ItemDash[]; inicio: string | null; termino: string | null;
   registros: { criado_em: string }[]; avaliacoes: Avaliacao[];
   okrs: { id: number; titulo: string; pct: number; krs: number }[];
   indicadores: Indicador[];
+  health: { nota: number; motivo: string | null; registrado_em: string } | null;
 }) {
+  // eslint-disable-next-line react-hooks/purity -- componente de servidor, renderizado por requisição
   const hoje = Date.now();
   const entregas = itens.filter((i) => i.tipo === "entrega");
   const ativas = entregas.filter((i) => i.status !== "cancelado");
@@ -200,13 +204,13 @@ export function DashboardProjeto({ itens, inicio, termino, registros, avaliacoes
         {kpis.map(([k, v, sub]) => (
           <div key={k} className={`rounded-[16px] p-4 ${k === "Avanço do escopo" ? "bg-tinta text-white" : "cartao"}`}>
             <p className={`rotulo ${k === "Avanço do escopo" ? "!text-turquesa" : ""}`}>{k}</p>
-            <p className="titulo text-3xl mt-1 tabular-nums">{v}</p>
+            <p className="titulo text-2xl lg:text-3xl mt-1 tabular-nums">{v}</p>
             {sub && <p className={`text-xs mt-1 truncate ${k === "Atrasadas" && atrasadas ? "font-semibold text-[#8a6200]" : k === "Avanço do escopo" ? "text-white/70" : "text-grafite"}`} title={sub}>{sub}</p>}
           </div>
         ))}
       </section>
 
-      <div className="grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-5">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-5">
         <Cartao titulo="Curva de entregas" sub="Acumulado de entregas previstas pelo prazo × concluídas">
           <CurvaEntregas entregas={ativas} inicio={inicio} termino={termino} />
         </Cartao>
@@ -272,6 +276,11 @@ export function DashboardProjeto({ itens, inicio, termino, registros, avaliacoes
               );
             })}
           </dl>
+          <div className="mt-3 rounded-[12px] bg-papel p-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="rotulo">Health score</span>
+            {health ? <SeloHealth nota={health.nota} /> : <span className="text-xs text-grafite">sem registro</span>}
+            {health?.motivo && <span className="basis-full text-sm text-grafite line-clamp-2" title={health.motivo}>{health.motivo}</span>}
+          </div>
         </Cartao>
 
         <Cartao titulo="Indicadores do projeto" sub="Última medição em relação à meta" className="lg:col-span-2">

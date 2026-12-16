@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { startTransition, useActionState, useEffect, useRef } from "react";
 
 type Estado = { erro?: string; ok?: string } | undefined;
 
@@ -18,7 +18,12 @@ export function FormAcao({
   const ref = useRef<HTMLFormElement>(null);
   useEffect(() => { if (estado?.ok && limpar) ref.current?.reset(); }, [estado, limpar]);
   return (
-    <form ref={ref} action={enviar} className={className}>
+    // onSubmit evita que o React limpe os campos quando a validação falha; action cobre o envio antes da página terminar de carregar
+    <form ref={ref} action={enviar} className={className} onSubmit={(e) => {
+      e.preventDefault();
+      const dados = new FormData(e.currentTarget);
+      startTransition(() => enviar(dados));
+    }}>
       {children}
       <div className="flex items-center gap-3 mt-3">
         <button className="btn" disabled={pendente}>{pendente ? "Salvando…" : botao}</button>

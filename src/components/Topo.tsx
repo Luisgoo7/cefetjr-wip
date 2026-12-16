@@ -6,14 +6,16 @@ import { acessoTotal, NOME_PAPEL, type Eu } from "@/lib/sessao";
 export function Topo({ eu }: { eu: Eu }) {
   return (
     <header className="bg-tinta text-white">
-      <div className="max-w-7xl mx-auto px-5 h-16 flex items-center gap-6">
+      <div className="max-w-7xl mx-auto px-5 min-h-16 flex flex-wrap sm:flex-nowrap items-center gap-x-6 pt-3 sm:pt-0 gap-y-3">
         <Link href="/" className="flex items-center gap-3" aria-label="WIP CEFET Jr. — início">
           <Image src="/logo-cefetjr-negativo.png" alt="CEFET Jr." width={104} height={28} priority className="h-7 w-auto" />
           <span className="text-turquesa font-bold text-sm tracking-wide border-l border-white/20 pl-3">WIP</span>
         </Link>
-        <nav className="flex gap-5 text-sm font-semibold text-white/75">
+        <nav className="order-last sm:order-none basis-full sm:basis-auto flex gap-5 text-sm font-semibold text-white/75 overflow-x-auto whitespace-nowrap pb-3 sm:pb-0" aria-label="Principal">
           <Link href="/" className="hover:text-white">Projetos</Link>
+          <Link href="/cliente" className="hover:text-white">Cliente</Link>
           <Link href="/historico" className="hover:text-white">Histórico</Link>
+          {acessoTotal(eu.papel) && <Link href="/capacidade" className="hover:text-white">Capacidade</Link>}
           {acessoTotal(eu.papel) && <Link href="/membros" className="hover:text-white">Membros</Link>}
         </nav>
         <div className="ml-auto flex items-center gap-4 text-sm">

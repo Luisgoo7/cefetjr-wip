@@ -3,13 +3,15 @@ import { FormAcao } from "@/components/FormAcao";
 import { Anel, BarraKR } from "@/components/okr/Visual";
 import { dataHora, data, num } from "@/lib/formato";
 import { progresso, progressoObjetivo, ritmo, type Checkin, type KR, type Objetivo } from "@/lib/okr";
-import { criarKR, criarObjetivo, fazerCheckin } from "./actions";
+import { BotaoConfirmar } from "@/components/BotaoConfirmar";
+import { LerMais } from "@/components/LerMais";
+import { criarKR, criarObjetivo, editarKR, editarObjetivo, excluirKR, excluirObjetivo, fazerCheckin } from "./actions";
 
 export async function AbaOkrs({ supabase, projetoId, podeEditar, podeCheckin }: {
   supabase: SupabaseClient; projetoId: number; podeEditar: boolean; podeCheckin: boolean;
 }) {
   const [{ data: objs }, { data: ks }] = await Promise.all([
-    supabase.from("okr_objetivos").select("id, titulo, descricao, periodo").eq("projeto_id", projetoId).order("ordem").order("id"),
+    supabase.from("okr_objetivos").select("id, titulo, descricao, periodo, pipefy_card_id").eq("projeto_id", projetoId).order("ordem").order("id"),
     supabase.from("okr_krs").select("*").eq("projeto_id", projetoId).order("ordem").order("id"),
   ]);
   const objetivos = (objs ?? []) as Objetivo[];
@@ -72,9 +74,29 @@ export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs,
                   <div className="min-w-0">
                     <p className="rotulo">Objetivo {idx + 1}{o.periodo ? ` · ${o.periodo}` : ""}{p >= 100 ? " · concluído" : ""}</p>
                     <h3 className="titulo text-2xl leading-tight mt-1">{o.titulo}</h3>
-                    {o.descricao && <p className="text-sm text-grafite mt-1">{o.descricao}</p>}
+                    {o.descricao && <p className="text-sm text-grafite mt-1"><LerMais texto={o.descricao} /></p>}
                   </div>
                 </header>
+                {podeEditar && (
+                  <details className="mt-3">
+                    <summary className="text-sm font-semibold text-petroleo cursor-pointer hover:underline underline-offset-4">Editar objetivo</summary>
+                    <div className="mt-3 rounded-[12px] bg-papel p-4 space-y-3">
+                      <FormAcao acao={editarObjetivo.bind(null, projetoId, o.id)} botao="Salvar objetivo" limpar={false}>
+                        {o.pipefy_card_id
+                          ? <p className="text-sm text-grafite mb-2">O título vem do Pipefy e é atualizado por lá.</p>
+                          : <label className="block mb-2"><span className="rotulo">Objetivo</span><input name="titulo" defaultValue={o.titulo} /></label>}
+                        <div className="grid sm:grid-cols-[1fr_8rem] gap-2">
+                          <label><span className="rotulo">Por que importa</span><textarea name="descricao" rows={2} defaultValue={o.descricao ?? ""} /></label>
+                          <label><span className="rotulo">Período</span><input name="periodo" defaultValue={o.periodo ?? ""} /></label>
+                        </div>
+                      </FormAcao>
+                      {!o.pipefy_card_id && (
+                        <BotaoConfirmar acao={excluirObjetivo.bind(null, projetoId, o.id)} rotulo="Excluir objetivo"
+                          pergunta={`Excluir este objetivo${ks2.length ? `, ${ks2.length} KR(s) e os check-ins` : ""}? Não dá para desfazer.`} confirmar="Excluir" />
+                      )}
+                    </div>
+                  </details>
+                )}
 
                 <ul className="mt-6 space-y-6">
                   {!ks2.length && <li className="text-sm text-grafite">Sem resultados-chave. {podeEditar && "Adicione ao lado."}</li>}
@@ -109,6 +131,25 @@ export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs,
                                 <option value="2">Baixa</option><option value="1">Muito baixa</option>
                               </select>
                             </FormAcao>
+                          </details>
+                        )}
+                        {podeEditar && (
+                          <details className="mt-2">
+                            <summary className="text-sm font-semibold text-petroleo cursor-pointer hover:underline underline-offset-4">Editar KR</summary>
+                            <div className="mt-2 rounded-[12px] bg-papel p-4 space-y-3">
+                              <FormAcao acao={editarKR.bind(null, projetoId, k.id)} botao="Salvar KR" limpar={false}>
+                                <label className="block"><span className="rotulo">Resultado-chave</span><input name="titulo" defaultValue={k.titulo} /></label>
+                                <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-2">
+                                  <label><span className="rotulo">Início</span><input name="valor_inicial" inputMode="decimal" defaultValue={String(k.valor_inicial).replace(".", ",")} /></label>
+                                  <label><span className="rotulo">Meta</span><input name="meta" inputMode="decimal" defaultValue={String(k.meta).replace(".", ",")} /></label>
+                                  <label><span className="rotulo">Unidade</span><input name="unidade" defaultValue={k.unidade ?? ""} /></label>
+                                  <label><span className="rotulo">Prazo</span><input name="prazo" type="date" defaultValue={k.prazo ?? ""} /></label>
+                                  <label><span className="rotulo">Peso</span><input name="peso" inputMode="decimal" defaultValue={String(k.peso).replace(".", ",")} /></label>
+                                </div>
+                              </FormAcao>
+                              <BotaoConfirmar acao={excluirKR.bind(null, projetoId, k.id)} rotulo="Excluir KR"
+                                pergunta="Excluir este KR e os check-ins dele? Não dá para desfazer." confirmar="Excluir" />
+                            </div>
                           </details>
                         )}
                       </li>
@@ -163,7 +204,7 @@ export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs,
                 return (
                   <li key={c.id} className="text-sm border-l-2 border-traco pl-3">
                     <p className="font-medium">{k?.titulo}: <span className="tabular-nums">{num(c.valor, 2)} {k?.unidade ?? ""}</span></p>
-                    {c.comentario && <p className="text-grafite">{c.comentario}</p>}
+                    {c.comentario && <p className="text-grafite"><LerMais texto={c.comentario} limite={100} /></p>}
                     <p className="rotulo">{c.membros?.nome ?? "—"} · {dataHora(c.registrado_em)}</p>
                   </li>
                 );

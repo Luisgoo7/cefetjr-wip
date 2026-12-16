@@ -3,6 +3,7 @@ import { Topo } from "@/components/Topo";
 import { FormAcao } from "@/components/FormAcao";
 import { acessoTotal, exigirEu, NOME_PAPEL, type Papel } from "@/lib/sessao";
 import { novoMembro, salvarMembro } from "./actions";
+import { AbasMembros } from "./Abas";
 
 type Membro = { id: number; nome: string; email: string | null; cargo: string | null; papel: Papel; ativo: boolean; user_id: string | null };
 const PAPEIS: Papel[] = ["diretor", "cyber", "gerente", "cs", "consultor"];
@@ -29,7 +30,9 @@ export default async function Membros({ searchParams }: { searchParams: Promise<
           Consultores não acessam o app. Gerente e CS veem só os projetos em que estão na planilha.
         </p>
 
-        <form className="mt-6 flex flex-wrap gap-2">
+        <AbasMembros atual="membros" />
+
+        <form className="mt-5 flex flex-wrap gap-2">
           <input name="q" defaultValue={q} placeholder="Buscar por nome" aria-label="Buscar por nome" className="!w-64" />
           <select name="papel" defaultValue={papel ?? ""} aria-label="Filtrar papel" className="!w-44">
             <option value="">Todos os papéis</option>

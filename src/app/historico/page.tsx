@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Topo } from "@/components/Topo";
+import { LerMais } from "@/components/LerMais";
 import { exigirEu } from "@/lib/sessao";
 import { COR_STATUS, data, dataHora, num } from "@/lib/formato";
 
@@ -12,7 +13,7 @@ const TIPOS: Record<string, string> = {
 
 type Proj = {
   projeto_id: number; nome: string; status: string | null; servico: string | null; inicio: string | null; termino: string | null;
-  gerentes: string | null; csat_atual: number | null; nps_atual: number | null; total_itens: number; concluidos: number; total_registros: number;
+  gerentes: string | null; csat_atual: number | null; nps_atual: number | null; total_itens: number; concluidos: number; total_registros: number; arquivado_em: string | null;
 };
 
 const meses = (ini: string | null, fim: string | null) => {
@@ -30,10 +31,10 @@ export default async function Historico({ searchParams }: {
   const porPagina = 50;
 
   const { data: projs } = await supabase.from("painel_projetos")
-    .select("projeto_id, nome, status, servico, inicio, termino, gerentes, csat_atual, nps_atual, total_itens, concluidos, total_registros")
+    .select("projeto_id, nome, status, servico, inicio, termino, gerentes, csat_atual, nps_atual, total_itens, concluidos, total_registros, arquivado_em")
     .order("termino", { ascending: false, nullsFirst: false }).returns<Proj[]>();
   const todos = projs ?? [];
-  const encerrados = todos.filter((p) => ENCERRADOS.includes(p.status ?? ""));
+  const encerrados = todos.filter((p) => ENCERRADOS.includes(p.status ?? "") || p.arquivado_em);
 
   let c = supabase.from("projeto_registros")
     .select("id, projeto_id, tipo, titulo, descricao, criado_em, origem, membros(nome), projetos(nome)", { count: "exact" })
@@ -55,7 +56,7 @@ export default async function Historico({ searchParams }: {
       <Topo eu={eu} />
       <main className="max-w-7xl mx-auto px-5 py-8 space-y-8">
         <header>
-          <p className="rotulo">Memória da carteira</p>
+          <p className="rotulo">Memória dos projetos</p>
           <h1 className="titulo text-4xl mt-1">Histórico dos <span className="destaque">projetos.</span></h1>
           <p className="text-sm text-grafite mt-2 max-w-2xl">Projetos encerrados e tudo o que foi registrado em cada um — alterações, entregas, reuniões, avaliações e OKRs.</p>
         </header>
@@ -82,7 +83,7 @@ export default async function Historico({ searchParams }: {
                       <Link href={`/projetos/${p.projeto_id}`} className="font-semibold hover:text-traco">{p.nome}</Link>
                       <span className="block text-xs text-grafite truncate max-w-64">{p.servico ?? "—"}</span>
                     </td>
-                    <td className="px-4 py-2.5"><span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${COR_STATUS[p.status ?? ""] ?? "bg-linha"}`}>{p.status}</span></td>
+                    <td className="px-4 py-2.5"><span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${COR_STATUS[p.status ?? ""] ?? "bg-linha"}`}>{p.status}</span>{p.arquivado_em && <span className="block rotulo mt-1">arquivado</span>}</td>
                     <td className="px-4 py-2.5 whitespace-nowrap">{data(p.inicio)} → {data(p.termino)}</td>
                     <td className="px-4 py-2.5 text-right tabular-nums">{meses(p.inicio, p.termino) ?? "—"}{meses(p.inicio, p.termino) !== null && " m"}</td>
                     <td className="px-4 py-2.5 truncate max-w-48">{p.gerentes?.split(",")[0] ?? "—"}</td>
@@ -139,9 +140,9 @@ export default async function Historico({ searchParams }: {
                   </p>
                   <p className="text-sm">
                     <Link href={`/projetos/${r.projeto_id}`} className="font-semibold hover:text-traco">{proj?.nome}</Link>
-                    <span className="text-grafite"> — </span>{r.titulo}
+                    <span className="text-grafite"> — </span><LerMais texto={r.titulo} />
                   </p>
-                  {r.descricao && <p className="text-sm text-grafite whitespace-pre-line">{r.descricao}</p>}
+                  {r.descricao && <p className="text-sm text-grafite"><LerMais texto={r.descricao} /></p>}
                 </li>
               );
             })}

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { supabaseServer } from "./supabase/server";
+import type { Recurso } from "./permissoes";
 
 export type Papel = "diretor" | "cyber" | "gerente" | "cs" | "consultor";
 export type Eu = { membro_id: number; nome: string; papel: Papel; email: string };
@@ -20,5 +21,11 @@ export async function exigirEu() {
   const { data, error } = await supabase.rpc("eu").maybeSingle<Eu>();
   if (error || !data) redirect("/login?erro=sem-acesso");
   if (data.papel === "consultor") redirect("/login?erro=consultor");
-  return { supabase, eu: data };
+  const { data: limites } = data.papel === "diretor"
+    ? { data: [] }
+    : await supabase.from("permissoes_papel").select("recurso").eq("papel", data.papel).eq("permitido", false);
+  const bloqueados = new Set((limites ?? []).map((l) => l.recurso as string));
+  /** false quando a diretoria desligou esse poder para o perfil (o banco também bloqueia) */
+  const pode = (r: Recurso) => !bloqueados.has(r);
+  return { supabase, eu: data, pode };
 }
