@@ -6,7 +6,7 @@ import { Dashboard } from "@/components/Dashboard";
 import { IndicadoresGerais } from "@/components/IndicadoresGerais";
 import { SeloHealth } from "@/components/Health";
 import { progressoObjetivo, type KR } from "@/lib/okr";
-import { acessoTotal, exigirEu } from "@/lib/sessao";
+import { acessoTotal, exigirEu, soLeitura } from "@/lib/sessao";
 import { COR_STATUS, STATUS_PROJETO, num } from "@/lib/formato";
 
 type Linha = {
@@ -17,10 +17,11 @@ type Linha = {
   total_registros: number; ultimo_registro_em: string | null; logo_path: string | null;
 };
 
-export default async function Painel({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; vista?: string; arquivados?: string }> }) {
+export default async function Painel({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; vista?: string; arquivados?: string; aviso?: string }> }) {
   const { supabase, eu, pode } = await exigirEu();
   const sp = await searchParams;
-  const vista = sp.vista === "dashboard" ? "dashboard" : "projetos";
+  const leitor = soLeitura(eu.papel);
+  const vista = sp.vista === "dashboard" && !leitor ? "dashboard" : "projetos";
   const status = vista === "dashboard" ? undefined : sp.status;
   const q = vista === "dashboard" ? undefined : sp.q;
 
@@ -100,7 +101,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
           <div aria-hidden className="absolute -right-24 -top-32 w-96 h-96 rounded-full bg-turquesa/15 blur-3xl" />
           <div className="relative flex flex-wrap items-end justify-between gap-4">
             <div>
-              <span className="selo">{total ? "Visão completa · todos os projetos" : eu.papel === "cs" ? "Projetos em que você é CS" : "Projetos em que você é gerente"}</span>
+              <span className="selo">{total ? "Visão completa · todos os projetos" : leitor ? "Projetos da sua equipe · só leitura" : eu.papel === "cs" ? "Projetos em que você é CS" : "Projetos em que você é gerente"}</span>
               <h1 className="titulo text-4xl md:text-5xl mt-4">
                 {total ? <>Todos os projetos, <span className="destaque">num só lugar.</span></> : <>Seus <span className="destaque">projetos.</span></>}
               </h1>
@@ -133,12 +134,14 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
           )}
         </section>
 
-        <nav className="mt-6 flex gap-1 border-b border-linha" aria-label="Visão da carteira">
+        {sp.aviso === "senha" && <p role="status" className="cartao mt-6 p-4 text-sm border-l-4 !border-l-ok">Senha alterada. Use a nova senha nos próximos acessos.</p>}
+
+        {!leitor && <nav className="mt-6 flex gap-1 border-b border-linha" aria-label="Visão da carteira">
           {[["projetos", "Projetos"], ["dashboard", "Dashboard"]].map(([k, rot]) => (
             <Link key={k} href={k === "projetos" ? "/" : "/?vista=dashboard"} aria-current={vista === k ? "page" : undefined}
               className={`px-4 py-2.5 -mb-px border-b-2 text-sm font-semibold ${vista === k ? "border-traco text-tinta" : "border-transparent text-grafite hover:text-tinta"}`}>{rot}</Link>
           ))}
-        </nav>
+        </nav>}
 
         {vista === "dashboard" ? (
           <div className="mt-5">
@@ -157,7 +160,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
 
         {L.length === 0 && (
           <p className="cartao mt-4 p-8 text-center text-grafite">
-            {arquivados ? "Nenhum projeto arquivado. Para arquivar, abra a ficha do projeto." : q || status ? "Nenhum projeto com esse filtro." : "Você ainda não está em nenhum projeto. Quando a diretoria te colocar como gerente ou CS, ele aparece aqui."}
+            {arquivados ? "Nenhum projeto arquivado. Para arquivar, abra a ficha do projeto." : q || status ? "Nenhum projeto com esse filtro." : leitor ? "Você ainda não está na equipe de nenhum projeto. Quando a diretoria te colocar em uma equipe, ele aparece aqui." : "Você ainda não está em nenhum projeto. Quando a diretoria te colocar como gerente ou CS, ele aparece aqui."}
           </p>
         )}
         <ul className="mt-5 grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -192,7 +195,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
                       <dt className="rotulo">Gerente</dt>
                       <dd className="text-sm font-medium truncate">{l.gerentes?.split(",")[0] ?? "—"}</dd>
                     </div>
-                    {[["NPS", l.nps_atual], ["C-SAT", l.csat_atual]].map(([k, v]) => (
+                    {(leitor ? [] : [["NPS", l.nps_atual], ["C-SAT", l.csat_atual]]).map(([k, v]) => (
                       <div key={k as string} className="text-right"><dt className="rotulo">{k}</dt><dd className="font-semibold tabular-nums">{num(v as number, 1)}</dd></div>
                     ))}
                   </dl>

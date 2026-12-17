@@ -5,11 +5,14 @@ import { supabaseServer } from "@/lib/supabase/server";
 
 type Estado = { erro?: string; ok?: string } | undefined;
 
-export async function definirLimite(membroId: number, f: FormData) {
+export async function definirLimite(membroId: number, f: FormData): Promise<Estado> {
   const v = String(f.get("limite") ?? "");
   const supabase = await supabaseServer();
-  await supabase.from("membros").update({ disponibilidade_projetos: /^\d{1,2}$/.test(v) ? Number(v) : null }).eq("id", membroId);
+  const { error, count } = await supabase.from("membros")
+    .update({ disponibilidade_projetos: /^\d{1,2}$/.test(v) ? Number(v) : null }, { count: "exact" }).eq("id", membroId);
+  if (error || !count) return { erro: "Não foi possível salvar o limite. Seu perfil pode estar sem permissão para alterar membros." };
   revalidatePath("/capacidade");
+  return { ok: "Limite salvo." };
 }
 
 export async function alocar(_: Estado, f: FormData): Promise<Estado> {

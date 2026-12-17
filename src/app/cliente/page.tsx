@@ -4,7 +4,8 @@ import { FormAcao } from "@/components/FormAcao";
 import { LogoProjeto } from "@/components/LogoProjeto";
 import { BotaoConfirmar } from "@/components/BotaoConfirmar";
 import { BotaoImprimir } from "@/components/BotaoImprimir";
-import { exigirEu } from "@/lib/sessao";
+import { redirect } from "next/navigation";
+import { exigirEu, soLeitura } from "@/lib/sessao";
 import { data, num } from "@/lib/formato";
 import { progresso, type KR } from "@/lib/okr";
 import { excluirValor, salvarResumoCliente, salvarValor } from "./actions";
@@ -56,6 +57,7 @@ function AntesDepois({ v }: { v: Valor }) {
 
 export default async function Cliente({ searchParams }: { searchParams: Promise<{ projeto?: string }> }) {
   const { supabase, eu, pode } = await exigirEu();
+  if (soLeitura(eu.papel)) redirect("/");
   const pedido = Number((await searchParams).projeto);
   const { data: projs } = await supabase.from("painel_projetos")
     .select("projeto_id, nome, servico, inicio, termino, logo_path, nps_atual, csat_atual").order("nome");

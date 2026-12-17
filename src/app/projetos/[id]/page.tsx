@@ -9,16 +9,18 @@ import { LogoProjeto } from "@/components/LogoProjeto";
 import { AbaOkrs } from "./AbaOkrs";
 import { AbaFicha, type DadosFicha, type Doc } from "./AbaFicha";
 import { SelectAuto } from "@/components/SelectAuto";
+import { BotaoConfirmar } from "@/components/BotaoConfirmar";
 import { DashboardProjeto, type ItemDash } from "@/components/DashboardProjeto";
 import { progressoObjetivo, type KR } from "@/lib/okr";
 import { acessoTotal, exigirEu } from "@/lib/sessao";
 import { COR_STATUS, STATUS_PROJETO, data, dataHora, num } from "@/lib/formato";
 import {
-  adicionarItemEscopo, adicionarRegistro, atualizarIndicadores, criarIndicador,
+  adicionarItemEscopo, adicionarRegistro, atualizarIndicadores, criarIndicador, editarAvaliacao, editarHealth, editarItemEscopo,
+  editarMedicao, editarRegistro, excluirAvaliacao, excluirHealth, excluirItemEscopo, excluirMedicao, excluirRegistro,
   mudarStatusItem, registrarAvaliacao, registrarHealth, registrarMedicao, salvarDriveEtapa, trocarStatusProjeto,
 } from "./actions";
 
-type Item = { drive_url?: string | null; id: number; pai_id: number | null; tipo: string; titulo: string; prazo: string | null; status: string; peso: number; descricao: string | null; origem?: string; pipefy_url?: string | null };
+type Item = { drive_url?: string | null; id: number; pai_id: number | null; tipo: string; titulo: string; prazo: string | null; status: string; peso: number; descricao: string | null; origem?: string; pipefy_url?: string | null; responsavel_id: number | null };
 
 const STATUS_ITEM: Record<string, string> = {
   nao_iniciado: "Não iniciado", em_andamento: "Em andamento", concluido: "Concluído", atrasado: "Atrasado", cancelado: "Cancelado",
@@ -40,7 +42,6 @@ export default async function Projeto({ params, searchParams }: {
   const { id: idTxt } = await params;
   const sp = await searchParams;
   const pedida = sp.aba;
-  const aba = pedida === "ficha" || pedida === "okrs" || pedida === "diario" || pedida === "registro" ? pedida : "geral";
   const id = Number(idTxt);
   const { supabase, eu, pode } = await exigirEu();
 
@@ -51,7 +52,7 @@ export default async function Projeto({ params, searchParams }: {
       supabase.from("escopo_itens").select("*").eq("projeto_id", id).order("ordem"),
       supabase.from("projeto_documentos").select("*, membros(nome)").eq("projeto_id", id).order("enviado_em", { ascending: false }),
       supabase.from("avaliacoes_cs").select("*").eq("projeto_id", id).order("registrado_em", { ascending: false }),
-      supabase.from("indicadores_personalizados").select("*, indicador_medicoes(valor, referencia)").eq("projeto_id", id).order("created_at"),
+      supabase.from("indicadores_personalizados").select("*, indicador_medicoes(id, valor, referencia)").eq("projeto_id", id).order("created_at"),
       supabase.from("projeto_registros").select("*, membros(nome)").eq("projeto_id", id).order("criado_em", { ascending: false }).limit(200),
       supabase.from("health_scores").select("*, membros(nome)").eq("projeto_id", id).order("registrado_em", { ascending: false }).limit(20),
     ]);
@@ -63,6 +64,16 @@ export default async function Projeto({ params, searchParams }: {
   const ehGerente = total || (eu.papel === "gerente" && meu("gerente"));
   const ehCS = total || (eu.papel === "cs" && meu("cs"));
   const podeAtualizar = ehGerente || ehCS;
+  /** consultor, DE mentor, orientador: vê o projeto, não edita, e não vê diário nem satisfação */
+  const leitura = !podeAtualizar;
+  const abas = leitura ? ["geral", "okrs"] : ["geral", "ficha", "okrs", "diario", "registro"];
+  const aba = pedida && abas.includes(pedida) ? pedida : "geral";
+  const agora = Date.now();
+  /** autor corrige o próprio registro por 24h; a diretoria, sempre (o banco confere) */
+  const podeCorrigirRegistro = (r: Registro) =>
+    !r.automatico && pode("diario") && (total || (r.autor_id === eu.membro_id && agora - new Date(r.criado_em).getTime() < 86400000));
+  const pessoasEquipe = [...new Map((equipe ?? []).map((e) => [e.membro_id as number, (e.membros as unknown as { nome: string })?.nome ?? "?"])).entries()]
+    .sort((a, b) => a[1].localeCompare(b[1]));
   const podeEscopo = podeAtualizar && pode("escopo");
   const podeDocs = ehGerente && pode("documentos");
   const podeSatisfacao = ehCS && pode("satisfacao");
@@ -108,7 +119,7 @@ export default async function Projeto({ params, searchParams }: {
     .filter(([, n]) => n.length);
 
   const LinhaItem = ({ i }: { i: Item }) => (
-    <li className="flex items-center gap-3 py-2 border-t border-linha first:border-t-0">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 border-t border-linha first:border-t-0">
       <span className={`w-2.5 h-2.5 rotate-45 shrink-0 border-2 ${i.status === "concluido" ? "bg-ok border-ok" : i.status === "atrasado" || (i.prazo && i.status !== "concluido" && i.status !== "cancelado" && new Date(i.prazo) < new Date()) ? "border-sinal" : "border-traco"}`} />
       <span className="flex-1 min-w-0">
         <span className={`block truncate ${i.status === "cancelado" ? "line-through text-grafite" : ""}`}>{i.titulo}</span>
@@ -121,7 +132,45 @@ export default async function Projeto({ params, searchParams }: {
       ) : (
         <span className="text-sm text-grafite">{STATUS_ITEM[i.status]}</span>
       )}
+      {editar && i.origem !== "pipefy" && <EditarItem i={i} />}
     </li>
+  );
+
+  /** Corrigir nome, prazo, peso, macroetapa e responsável; ou excluir. Itens do Pipefy são editados lá. */
+  const EditarItem = ({ i }: { i: Item }) => (
+    <details className="basis-full order-last">
+      <summary className="rotulo cursor-pointer hover:!text-tinta">editar {i.tipo === "macroetapa" ? "macroetapa" : "entrega"}</summary>
+      <div className="mt-2 rounded-[12px] bg-papel p-3 space-y-3">
+        <FormAcao acao={editarItemEscopo.bind(null, id, i.id)} botao="Salvar" limpar={false} className="space-y-2">
+          <label className="block"><span className="rotulo">Nome</span><input name="titulo" defaultValue={i.titulo} /></label>
+          {i.tipo === "macroetapa" ? (
+            <label className="block max-w-48"><span className="rotulo">Prazo</span><input name="prazo" type="date" defaultValue={i.prazo ?? ""} /></label>
+          ) : (<>
+            <div className="grid grid-cols-[1fr_5rem] sm:grid-cols-[9rem_5rem_1fr] gap-2">
+              <label><span className="rotulo">Prazo</span><input name="prazo" type="date" defaultValue={i.prazo ?? ""} /></label>
+              <label><span className="rotulo">Peso</span><input name="peso" type="number" min="0.1" step="0.1" defaultValue={String(i.peso)} /></label>
+              <label className="col-span-2 sm:col-span-1"><span className="rotulo">Macroetapa</span>
+                <select name="pai_id" defaultValue={i.pai_id ?? ""}>
+                  <option value="">Sem macroetapa</option>
+                  {macros.map((m) => <option key={m.id} value={m.id}>{m.titulo}</option>)}
+                </select>
+              </label>
+            </div>
+            <label className="block"><span className="rotulo">Responsável</span>
+              <select name="responsavel_id" defaultValue={i.responsavel_id ?? ""}>
+                <option value="">Ninguém definido</option>
+                {pessoasEquipe.map(([mid, nome]) => <option key={mid} value={mid}>{nome}</option>)}
+              </select>
+            </label>
+          </>)}
+          <label className="block"><span className="rotulo">Descrição</span><textarea name="descricao" rows={2} defaultValue={i.descricao ?? ""} /></label>
+        </FormAcao>
+        <BotaoConfirmar acao={excluirItemEscopo.bind(null, id, i.id)} rotulo={i.tipo === "macroetapa" ? "Excluir macroetapa" : "Excluir entrega"}
+          pergunta={i.tipo === "macroetapa" && filhos(i.id).length
+            ? `Excluir a macroetapa e as ${filhos(i.id).length} entrega(s) dentro dela? Fica registrado no diário.`
+            : "Excluir este item? Fica registrado no diário."} confirmar="Excluir" />
+      </div>
+    </details>
   );
 
   return (
@@ -140,7 +189,7 @@ export default async function Projeto({ params, searchParams }: {
             <p className="rotulo">{p.servico ?? "serviço não informado"}{p.interno ? " · projeto interno" : ""}</p>
             <h1 className="titulo text-3xl sm:text-4xl md:text-5xl mt-1">{p.nome}</h1>
             <p className="text-grafite mt-2 text-sm">
-              {data(p.inicio)} → {data(p.termino)} · previsto {num(p.total_previsto)} · executado {num(p.total_executado)}
+              {data(p.inicio)} → {data(p.termino)}{!leitura && <> · previsto {num(p.total_previsto)} · executado {num(p.total_executado)}</>}
               {proj?.pipefy_pipe_id && (
                 <> · <a className="text-traco underline-offset-4 hover:underline" href={`https://app.pipefy.com/pipes/${proj.pipefy_pipe_id}`} target="_blank" rel="noreferrer">abrir no Pipefy ↗</a>{proj.pipefy_sincronizado_em && <span className="text-grafite"> (sincronizado {dataHora(proj.pipefy_sincronizado_em)})</span>}</>
               )}
@@ -175,7 +224,7 @@ export default async function Projeto({ params, searchParams }: {
 
         {/* abas */}
         <nav className="flex gap-1 border-b border-linha overflow-x-auto overflow-y-hidden whitespace-nowrap [scrollbar-width:none]" aria-label="Seções do projeto">
-          {[["geral", "Visão geral"], ["ficha", "Ficha"], ["okrs", "OKRs"], ["diario", "Diário"], ["registro", "Registro"]].map(([k, rot]) => (
+          {[["geral", "Visão geral"], ["ficha", "Ficha"], ["okrs", "OKRs"], ["diario", "Diário"], ["registro", "Registro"]].filter(([k]) => abas.includes(k)).map(([k, rot]) => (
             <Link key={k} href={k === "geral" ? `/projetos/${id}` : `/projetos/${id}?aba=${k}`}
               aria-current={aba === k ? "page" : undefined}
               className={`px-4 py-2.5 -mb-px border-b-2 text-sm font-semibold ${aba === k ? "border-traco text-tinta" : "border-transparent text-grafite hover:text-tinta"}`}>
@@ -194,7 +243,8 @@ export default async function Projeto({ params, searchParams }: {
         )}
 
         {aba === "okrs" && (
-          <AbaOkrs supabase={supabase} projetoId={id} podeEditar={ehGerente && pode("okrs")} podeCheckin={podeAtualizar && pode("checkin")} />
+          <AbaOkrs supabase={supabase} projetoId={id} podeEditar={ehGerente && pode("okrs")} podeCheckin={podeAtualizar && pode("checkin")}
+            meuId={eu.membro_id} total={total} />
         )}
 
         {aba === "geral" && (<>
@@ -231,6 +281,7 @@ export default async function Projeto({ params, searchParams }: {
                       </FormAcao>
                     </details>
                   )}
+                  {editar && m.origem !== "pipefy" && <div className="mb-1"><EditarItem i={m} /></div>}
                   <ul>{filhos(m.id).map((i) => <LinhaItem key={i.id} i={i} />)}</ul>
                   {!filhos(m.id).length && <p className="text-sm text-grafite">Sem entregas nesta macroetapa.</p>}
                 </div>
@@ -279,7 +330,7 @@ export default async function Projeto({ params, searchParams }: {
         {aba === "diario" && (
           <section className="cartao p-5 max-w-4xl">
             <h2 className="titulo text-2xl font-bold">Diário do projeto</h2>
-            <p className="text-sm text-grafite">Tudo o que aconteceu no projeto, do mais recente ao mais antigo.</p>
+            <p className="text-sm text-grafite">Tudo o que aconteceu no projeto, do mais recente ao mais antigo. Você corrige o que lançou por até 24h; depois disso, só a diretoria.</p>
             {podeAtualizar && pode("diario") && (
               <FormAcao acao={adicionarRegistro.bind(null, id)} botao="Registrar" className="mt-4 space-y-2">
                 <div className="grid sm:grid-cols-[10rem_1fr_9rem] gap-2">
@@ -293,14 +344,14 @@ export default async function Projeto({ params, searchParams }: {
               </FormAcao>
             )}
             <ol className="mt-5 relative border-l border-linha ml-1.5">
-              {(registros ?? []).slice(0, 15).map((r) => <LinhaRegistro key={r.id} r={r} />)}
+              {(registros ?? []).slice(0, 15).map((r) => <LinhaRegistro key={r.id} r={r} projetoId={id} corrigir={podeCorrigirRegistro(r)} />)}
               {!registros?.length && <li className="pl-5 text-sm text-grafite">Nenhum registro ainda.</li>}
             </ol>
             {(registros ?? []).length > 15 && (
               <details className="group">
                 <summary className="btn btn-linha list-none group-open:hidden">Ver mais {(registros ?? []).length - 15} registros</summary>
                 <ol className="relative border-l border-linha ml-1.5">
-                  {(registros ?? []).slice(15).map((r) => <LinhaRegistro key={r.id} r={r} />)}
+                  {(registros ?? []).slice(15).map((r) => <LinhaRegistro key={r.id} r={r} projetoId={id} corrigir={podeCorrigirRegistro(r)} />)}
                 </ol>
               </details>
             )}
@@ -319,9 +370,23 @@ export default async function Projeto({ params, searchParams }: {
               <h2 className="titulo text-xl font-bold">Satisfação do cliente</h2>
               <ul className="mt-3 text-sm divide-y divide-linha">
                 {(avaliacoes ?? []).map((a) => (
-                  <li key={a.id} className="py-1.5 flex justify-between gap-2">
-                    <span>{String(a.tipo).toUpperCase()} <span className="rotulo">{a.etapa === "intermediaria" ? "intermediária" : a.etapa}{a.origem === "planilha" ? " · planilha" : ""}</span></span>
-                    <span className="font-semibold tabular-nums">{num(a.valor, 2)}</span>
+                  <li key={a.id} className="py-1.5">
+                    <div className="flex justify-between gap-2">
+                      <span>{String(a.tipo).toUpperCase()} <span className="rotulo">{a.etapa === "intermediaria" ? "intermediária" : a.etapa}{a.origem === "planilha" ? " · planilha" : ""}</span></span>
+                      <span className="font-semibold tabular-nums">{num(a.valor, 2)}</span>
+                    </div>
+                    {podeSatisfacao && a.origem === "app" && (
+                      <Corrigir>
+                        <FormAcao acao={editarAvaliacao.bind(null, id, a.id)} botao="Salvar" limpar={false} className="space-y-2">
+                          <div className="grid grid-cols-2 gap-2">
+                            <select name="etapa" defaultValue={a.etapa} aria-label="Etapa"><option value="intermediaria">Intermediária</option><option value="final">Final</option></select>
+                            <input name="valor" inputMode="decimal" defaultValue={String(a.valor).replace(".", ",")} aria-label="Valor" />
+                          </div>
+                          <input name="observacao" defaultValue={a.observacao ?? ""} placeholder="Observação" aria-label="Observação" />
+                        </FormAcao>
+                        <BotaoConfirmar acao={excluirAvaliacao.bind(null, id, a.id)} rotulo="Excluir avaliação" pergunta="Excluir esta avaliação?" confirmar="Excluir" />
+                      </Corrigir>
+                    )}
                   </li>
                 ))}
                 {!avaliacoes?.length && <li className="py-1.5 text-grafite">Nenhuma avaliação registrada.</li>}
@@ -367,6 +432,22 @@ export default async function Projeto({ params, searchParams }: {
                           <input name="referencia" type="date" aria-label="Referência" />
                         </FormAcao>
                       )}
+                      {podeAtualizar && pode("medicoes") && meds.length > 0 && (
+                        <details className="mt-2">
+                          <summary className="rotulo cursor-pointer hover:!text-tinta">corrigir medições</summary>
+                          <ul className="mt-2 space-y-2">
+                            {meds.slice(0, 6).map((md: { id: number; valor: number; referencia: string }) => (
+                              <li key={md.id} className="rounded-[10px] bg-papel p-2">
+                                <FormAcao acao={editarMedicao.bind(null, id, md.id)} botao="Salvar" limpar={false} className="grid grid-cols-2 gap-2 [&>div]:col-span-2 [&>div]:mt-0">
+                                  <input name="valor" inputMode="decimal" defaultValue={String(md.valor).replace(".", ",")} aria-label={`Valor da medição de ${data(md.referencia)}`} />
+                                  <input name="referencia" type="date" defaultValue={md.referencia} aria-label="Referência" />
+                                </FormAcao>
+                                <div className="mt-1"><BotaoConfirmar acao={excluirMedicao.bind(null, id, md.id)} rotulo="Excluir" pergunta="Excluir esta medição?" confirmar="Excluir" /></div>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
                     </li>
                   );
                 })}
@@ -407,6 +488,17 @@ export default async function Projeto({ params, searchParams }: {
                   <li key={h.id} className="py-2">
                     <div className="flex justify-between gap-2"><span className="text-grafite">{dataHora(h.registrado_em)}{h.membros?.nome ? ` · ${h.membros.nome}` : ""}</span><span className="font-semibold tabular-nums">{h.nota}</span></div>
                     {h.motivo && <LerMais texto={h.motivo} limite={120} />}
+                    {pode("satisfacao") && (total || (ehCS && h.registrado_por === eu.membro_id)) && (
+                      <Corrigir>
+                        <FormAcao acao={editarHealth.bind(null, id, h.id)} botao="Salvar" limpar={false}>
+                          <div className="grid grid-cols-[6rem_1fr] gap-2">
+                            <input name="nota" type="number" min="0" max="100" step="1" defaultValue={h.nota} aria-label="Nota de 0 a 100" />
+                            <input name="motivo" defaultValue={h.motivo ?? ""} placeholder="Por que essa nota?" aria-label="Motivo" />
+                          </div>
+                        </FormAcao>
+                        <BotaoConfirmar acao={excluirHealth.bind(null, id, h.id)} rotulo="Excluir" pergunta="Excluir este health score?" confirmar="Excluir" />
+                      </Corrigir>
+                    )}
                   </li>
                 ))}
                 {!healths?.length && <li className="py-2 text-grafite">Nenhum health score registrado.</li>}
@@ -419,16 +511,47 @@ export default async function Projeto({ params, searchParams }: {
   );
 }
 
-type Registro = { id: number; tipo: string; titulo: string; descricao: string | null; criado_em: string; origem: string; membros: { nome: string } | null };
+type Registro = {
+  id: number; tipo: string; titulo: string; descricao: string | null; criado_em: string; updated_at: string; origem: string;
+  automatico: boolean; autor_id: number | null; data_referencia: string | null; membros: { nome: string } | null;
+};
 
-function LinhaRegistro({ r }: { r: Registro }) {
+const MANUAIS = ["nota", "reuniao", "entrega", "feedback_cliente", "risco", "outro"];
+
+function LinhaRegistro({ r, projetoId, corrigir }: { r: Registro; projetoId: number; corrigir: boolean }) {
+  const editado = !r.automatico && new Date(r.updated_at).getTime() - new Date(r.criado_em).getTime() > 60000;
   return (
     <li className="pl-5 pb-4 relative">
       <span className={`absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full ${MARCA_REG[r.tipo] ?? "bg-grafite"}`} />
-      <p className="rotulo">{TIPO_REG[r.tipo] ?? r.tipo} · {dataHora(r.criado_em)}{r.membros?.nome ? ` · ${r.membros.nome}` : r.origem === "planilha" ? " · planilha" : ""}</p>
+      <p className="rotulo">{TIPO_REG[r.tipo] ?? r.tipo} · {dataHora(r.criado_em)}{r.membros?.nome ? ` · ${r.membros.nome}` : r.origem === "planilha" ? " · planilha" : ""}{editado ? " · editado" : ""}</p>
       <p className="text-sm font-medium"><LerMais texto={r.titulo} /></p>
       {r.descricao && <p className="text-sm text-grafite"><LerMais texto={r.descricao} /></p>}
+      {corrigir && (
+        <Corrigir>
+          <FormAcao acao={editarRegistro.bind(null, projetoId, r.id)} botao="Salvar correção" limpar={false} className="space-y-2">
+            <div className="grid sm:grid-cols-[10rem_1fr_9rem] gap-2">
+              <select name="tipo" defaultValue={r.tipo} aria-label="Tipo de registro">
+                {MANUAIS.map((t) => <option key={t} value={t}>{TIPO_REG[t]}</option>)}
+              </select>
+              <input name="titulo" defaultValue={r.titulo} aria-label="Título do registro" />
+              <input name="data" type="date" defaultValue={r.data_referencia ?? ""} aria-label="Data" />
+            </div>
+            <textarea name="descricao" rows={2} defaultValue={r.descricao ?? ""} aria-label="Detalhes" />
+          </FormAcao>
+          <BotaoConfirmar acao={excluirRegistro.bind(null, projetoId, r.id)} rotulo="Excluir registro" pergunta="Excluir este registro do diário?" confirmar="Excluir" />
+        </Corrigir>
+      )}
     </li>
+  );
+}
+
+/** Área recolhida para corrigir ou excluir um lançamento. */
+function Corrigir({ children }: { children: React.ReactNode }) {
+  return (
+    <details className="mt-1">
+      <summary className="rotulo cursor-pointer hover:!text-tinta">corrigir</summary>
+      <div className="mt-2 rounded-[12px] bg-papel p-3 space-y-3">{children}</div>
+    </details>
   );
 }
 
