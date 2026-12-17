@@ -53,13 +53,14 @@ export async function adicionarItemEscopo(projetoId: number, _: Estado, f: FormD
   return fim(projetoId, error, "Item adicionado ao escopo.");
 }
 
-export async function mudarStatusItem(projetoId: number, itemId: number, f: FormData) {
+export async function mudarStatusItem(projetoId: number, itemId: number, f: FormData): Promise<Estado> {
   const { supabase } = await ctx();
   const status = txt(f, "status") ?? "nao_iniciado";
-  await supabase.from("escopo_itens").update({
+  const { error, count } = await supabase.from("escopo_itens").update({
     status, concluido_em: status === "concluido" ? new Date().toISOString().slice(0, 10) : null,
-  }).eq("id", itemId);
-  revalidatePath(`/projetos/${projetoId}`);
+  }, { count: "exact" }).eq("id", itemId).eq("projeto_id", projetoId);
+  if (!error && !count) return { erro: SEM_ESCOPO };
+  return fim(projetoId, error, "Status atualizado.");
 }
 
 export async function registrarDocumento(projetoId: number, titulo: string, caminho: string, tipo: string): Promise<Estado> {
@@ -200,11 +201,11 @@ export async function salvarDriveEtapa(projetoId: number, itemId: number, _: Est
 }
 
 /** Troca o status do projeto direto do select (gerente, CS do projeto ou diretoria). */
-export async function trocarStatusProjeto(projetoId: number, f: FormData) {
+export async function trocarStatusProjeto(projetoId: number, f: FormData): Promise<Estado> {
   const { supabase } = await ctx();
-  await supabase.from("projetos").update({ status: txt(f, "status") }).eq("id", projetoId);
-  revalidatePath(`/projetos/${projetoId}`);
-  revalidatePath("/");
+  const { error, count } = await supabase.from("projetos").update({ status: txt(f, "status") }, { count: "exact" }).eq("id", projetoId);
+  if (!error && !count) return { erro: "Seu perfil não pode mudar o status deste projeto." };
+  return fim(projetoId, error, "Status do projeto atualizado.");
 }
 
 /* ---------- OKRs: editar e excluir ---------- */
@@ -302,4 +303,116 @@ export async function registrarHealth(projetoId: number, _: Estado, f: FormData)
   if (nota === null || !Number.isInteger(nota) || nota < 0 || nota > 100) return { erro: "A nota vai de 0 a 100, sem vírgula." };
   const { error } = await supabase.from("health_scores").insert({ projeto_id: projetoId, nota, motivo: txt(f, "motivo"), registrado_por: membroId });
   return fim(projetoId, error, "Health score registrado.");
+}
+
+/* ---------- Corrigir lançamentos ---------- */
+
+const SEM_ESCOPO = "Só o gerente, o CS do projeto ou a diretoria mexem no escopo.";
+
+/** Erro de "nenhuma linha mudou": o RLS escondeu a linha (sem permissão ou fora do prazo de correção). */
+async function salvo(projetoId: number, r: { error: { message: string } | null; count: number | null }, semPermissao: string, ok: string) {
+  if (!r.error && !r.count) return { erro: semPermissao } satisfies Estado;
+  return fim(projetoId, r.error, ok);
+}
+
+export async function editarItemEscopo(projetoId: number, itemId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const titulo = txt(f, "titulo");
+  const peso = numero(f, "peso") ?? 1;
+  const pai = numero(f, "pai_id");
+  if (!titulo) return { erro: "Dê um nome ao item." };
+  if (!(peso > 0)) return { erro: "O peso precisa ser maior que zero." };
+  if (pai === itemId) return { erro: "Um item não pode ficar dentro dele mesmo." };
+  // só os campos que vieram no formulário (macroetapa não tem peso, responsável nem macroetapa-pai)
+  const campos: Record<string, unknown> = { titulo };
+  if (f.has("prazo")) campos.prazo = txt(f, "prazo");
+  if (f.has("peso")) campos.peso = peso;
+  if (f.has("descricao")) campos.descricao = txt(f, "descricao");
+  if (f.has("pai_id")) campos.pai_id = pai;
+  if (f.has("responsavel_id")) campos.responsavel_id = numero(f, "responsavel_id");
+  const r = await supabase.from("escopo_itens").update(campos, { count: "exact" }).eq("id", itemId).eq("projeto_id", projetoId);
+  return salvo(projetoId, r, SEM_ESCOPO, "Item atualizado.");
+}
+
+export async function excluirItemEscopo(projetoId: number, itemId: number): Promise<Estado> {
+  const { supabase } = await ctx();
+  const r = await supabase.from("escopo_itens").delete({ count: "exact" }).eq("id", itemId).eq("projeto_id", projetoId);
+  return salvo(projetoId, r, SEM_ESCOPO, "Item excluído.");
+}
+
+const SEM_DIARIO = "Você só corrige os seus registros, até 24h depois de lançar. Depois disso, peça à diretoria.";
+
+export async function editarRegistro(projetoId: number, registroId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const titulo = txt(f, "titulo");
+  if (!titulo) return { erro: "Dê um título ao registro." };
+  const r = await supabase.from("projeto_registros").update({
+    tipo: txt(f, "tipo") ?? "nota", titulo, descricao: txt(f, "descricao"), ...(txt(f, "data") ? { data_referencia: txt(f, "data") } : {}),
+  }, { count: "exact" }).eq("id", registroId).eq("projeto_id", projetoId).eq("automatico", false);
+  return salvo(projetoId, r, SEM_DIARIO, "Registro corrigido.");
+}
+
+export async function excluirRegistro(projetoId: number, registroId: number): Promise<Estado> {
+  const { supabase } = await ctx();
+  const r = await supabase.from("projeto_registros").delete({ count: "exact" }).eq("id", registroId).eq("projeto_id", projetoId);
+  return salvo(projetoId, r, SEM_DIARIO, "Registro excluído.");
+}
+
+const SEM_SATISFACAO = "Só o CS do projeto ou a diretoria corrigem a satisfação do cliente.";
+
+export async function editarAvaliacao(projetoId: number, avaliacaoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const valor = numero(f, "valor");
+  if (valor === null || Number.isNaN(valor)) return { erro: "Informe o valor da avaliação." };
+  const r = await supabase.from("avaliacoes_cs").update({
+    valor, etapa: txt(f, "etapa") ?? "final", observacao: txt(f, "observacao"),
+  }, { count: "exact" }).eq("id", avaliacaoId).eq("projeto_id", projetoId).eq("origem", "app");
+  return salvo(projetoId, r, SEM_SATISFACAO, "Avaliação corrigida.");
+}
+
+export async function excluirAvaliacao(projetoId: number, avaliacaoId: number): Promise<Estado> {
+  const { supabase } = await ctx();
+  const r = await supabase.from("avaliacoes_cs").delete({ count: "exact" }).eq("id", avaliacaoId).eq("projeto_id", projetoId).eq("origem", "app");
+  return salvo(projetoId, r, SEM_SATISFACAO, "Avaliação excluída.");
+}
+
+export async function editarHealth(projetoId: number, healthId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const nota = numero(f, "nota");
+  if (nota === null || !Number.isInteger(nota) || nota < 0 || nota > 100) return { erro: "A nota vai de 0 a 100, sem vírgula." };
+  const r = await supabase.from("health_scores").update({ nota, motivo: txt(f, "motivo") }, { count: "exact" })
+    .eq("id", healthId).eq("projeto_id", projetoId);
+  return salvo(projetoId, r, "Só quem registrou ou a diretoria corrigem este health score.", "Health score corrigido.");
+}
+
+export async function excluirHealth(projetoId: number, healthId: number): Promise<Estado> {
+  const { supabase } = await ctx();
+  const r = await supabase.from("health_scores").delete({ count: "exact" }).eq("id", healthId).eq("projeto_id", projetoId);
+  return salvo(projetoId, r, "Só quem registrou ou a diretoria excluem este health score.", "Health score excluído.");
+}
+
+const SEM_MEDICAO = "Só quem criou o indicador, o CS do projeto ou a diretoria corrigem as medições.";
+
+export async function editarMedicao(projetoId: number | null, medicaoId: number, _: Estado, f: FormData): Promise<Estado> {
+  const { supabase } = await ctx();
+  const valor = numero(f, "valor");
+  if (valor === null || Number.isNaN(valor)) return { erro: "Informe o valor." };
+  const { error, count } = await supabase.from("indicador_medicoes").update({
+    valor, ...(txt(f, "referencia") ? { referencia: txt(f, "referencia") } : {}),
+  }, { count: "exact" }).eq("id", medicaoId);
+  if (!error && !count) return { erro: SEM_MEDICAO };
+  return fim(projetoId, error, "Medição corrigida.");
+}
+
+export async function excluirMedicao(projetoId: number | null, medicaoId: number): Promise<Estado> {
+  const { supabase } = await ctx();
+  const { error, count } = await supabase.from("indicador_medicoes").delete({ count: "exact" }).eq("id", medicaoId);
+  if (!error && !count) return { erro: SEM_MEDICAO };
+  return fim(projetoId, error, "Medição excluída.");
+}
+
+export async function excluirCheckin(projetoId: number, checkinId: number): Promise<Estado> {
+  const { supabase } = await ctx();
+  const r = await supabase.from("okr_checkins").delete({ count: "exact" }).eq("id", checkinId);
+  return salvo(projetoId, r, "Só quem fez o check-in ou a diretoria podem excluí-lo.", "Check-in excluído. O KR voltou ao valor do check-in anterior.");
 }

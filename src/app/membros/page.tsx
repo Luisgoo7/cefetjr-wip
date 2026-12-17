@@ -2,7 +2,8 @@ import { redirect } from "next/navigation";
 import { Topo } from "@/components/Topo";
 import { FormAcao } from "@/components/FormAcao";
 import { acessoTotal, exigirEu, NOME_PAPEL, type Papel } from "@/lib/sessao";
-import { novoMembro, salvarMembro } from "./actions";
+import { BotaoConfirmar } from "@/components/BotaoConfirmar";
+import { desligarMembro, novoMembro, salvarMembro } from "./actions";
 import { AbasMembros } from "./Abas";
 
 type Membro = { id: number; nome: string; email: string | null; cargo: string | null; papel: Papel; ativo: boolean; user_id: string | null };
@@ -27,7 +28,8 @@ export default async function Membros({ searchParams }: { searchParams: Promise<
         <h1 className="titulo text-4xl mt-1">Quem acessa <span className="destaque">o WIP.</span></h1>
         <p className="text-sm text-grafite mt-2 max-w-2xl">
           Para liberar o acesso: coloque o e-mail da pessoa e o papel. Depois ela entra em <strong>Criar minha senha</strong> com esse e-mail.
-          Consultores não acessam o app. Gerente e CS veem só os projetos em que estão na planilha.
+          Gerente e CS veem só os projetos em que estão; consultores só leem os projetos da equipe deles.
+          Quem sai da empresa: use <strong>Desligar</strong>. A pessoa perde o acesso e sai das equipes dos projetos em andamento, mas o histórico fica.
         </p>
 
         <AbasMembros atual="membros" />
@@ -51,7 +53,16 @@ export default async function Membros({ searchParams }: { searchParams: Promise<
             <tbody>
               {membros.map((m) => (
                 <tr key={m.id} className="border-b border-linha last:border-0 align-top">
-                  <td className="p-3"><span className="font-medium">{m.nome}</span><span className="rotulo block">{m.cargo ?? "—"}</span></td>
+                  <td className="p-3">
+                    <span className={`font-medium ${m.ativo ? "" : "text-grafite"}`}>{m.nome}</span>
+                    <span className="rotulo block">{m.ativo ? m.cargo ?? "—" : "desligado(a)"}</span>
+                    {m.ativo && m.id !== eu.membro_id && (m.papel !== "diretor" || eu.papel === "diretor") && (
+                      <div className="mt-1.5">
+                        <BotaoConfirmar acao={desligarMembro.bind(null, m.id)} rotulo="Desligar"
+                          pergunta={`Desligar ${m.nome}? Perde o acesso e sai das equipes em andamento.`} confirmar="Desligar" />
+                      </div>
+                    )}
+                  </td>
                   <td colSpan={5} className="p-2">
                     <FormAcao acao={salvarMembro.bind(null, m.id)} botao="Salvar" limpar={false}
                       className="grid grid-cols-[minmax(12rem,1fr)_10rem_4rem_6rem_auto] items-center gap-2 [&>div]:mt-0">
@@ -60,7 +71,7 @@ export default async function Membros({ searchParams }: { searchParams: Promise<
                         {PAPEIS.map((p) => <option key={p} value={p}>{NOME_PAPEL[p]}</option>)}
                       </select>
                       <input name="ativo" type="checkbox" defaultChecked={m.ativo} aria-label={`${m.nome} ativo`} className="!w-4 h-4 justify-self-center" />
-                      <span className={`rotulo ${m.user_id ? "!text-ok" : ""}`}>{m.user_id ? "com acesso" : m.email ? "aguardando" : "sem e-mail"}</span>
+                      <span className={`rotulo ${m.user_id ? "!text-ok" : ""}`}>{m.user_id ? "com acesso" : !m.ativo ? "sem acesso" : m.email ? "aguardando" : "sem e-mail"}</span>
                     </FormAcao>
                   </td>
                 </tr>

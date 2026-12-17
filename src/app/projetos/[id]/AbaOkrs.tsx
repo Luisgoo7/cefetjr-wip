@@ -5,10 +5,10 @@ import { dataHora, data, num } from "@/lib/formato";
 import { progresso, progressoObjetivo, ritmo, type Checkin, type KR, type Objetivo } from "@/lib/okr";
 import { BotaoConfirmar } from "@/components/BotaoConfirmar";
 import { LerMais } from "@/components/LerMais";
-import { criarKR, criarObjetivo, editarKR, editarObjetivo, excluirKR, excluirObjetivo, fazerCheckin } from "./actions";
+import { criarKR, criarObjetivo, editarKR, editarObjetivo, excluirCheckin, excluirKR, excluirObjetivo, fazerCheckin } from "./actions";
 
-export async function AbaOkrs({ supabase, projetoId, podeEditar, podeCheckin }: {
-  supabase: SupabaseClient; projetoId: number; podeEditar: boolean; podeCheckin: boolean;
+export async function AbaOkrs({ supabase, projetoId, podeEditar, podeCheckin, meuId, total }: {
+  supabase: SupabaseClient; projetoId: number; podeEditar: boolean; podeCheckin: boolean; meuId: number; total: boolean;
 }) {
   const [{ data: objs }, { data: ks }] = await Promise.all([
     supabase.from("okr_objetivos").select("id, titulo, descricao, periodo, pipefy_card_id").eq("projeto_id", projetoId).order("ordem").order("id"),
@@ -20,11 +20,13 @@ export async function AbaOkrs({ supabase, projetoId, podeEditar, podeCheckin }: 
     ? await supabase.from("okr_checkins").select("*, membros(nome)").in("kr_id", krs.map((k) => k.id)).order("registrado_em", { ascending: false })
     : { data: [] };
   const checkins = (cis ?? []) as Checkin[];
-  return <PainelOkrs {...{ projetoId, podeEditar, podeCheckin, objetivos, krs, checkins }} />;
+  return <PainelOkrs {...{ projetoId, podeEditar, podeCheckin, objetivos, krs, checkins }}
+    podeExcluirCheckin={(c) => total || (podeCheckin && c.registrado_por === meuId)} />;
 }
 
-export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs, checkins }: {
+export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs, checkins, podeExcluirCheckin = () => false }: {
   projetoId: number; podeEditar: boolean; podeCheckin: boolean; objetivos: Objetivo[]; krs: KR[]; checkins: Checkin[];
+  podeExcluirCheckin?: (c: Checkin) => boolean;
 }) {
   const krsDe = (o: number) => krs.filter((k) => k.objetivo_id === o);
   const geral = objetivos.length ? objetivos.reduce((a, o) => a + progressoObjetivo(krsDe(o.id)), 0) / objetivos.length : 0;
@@ -206,6 +208,10 @@ export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs,
                     <p className="font-medium">{k?.titulo}: <span className="tabular-nums">{num(c.valor, 2)} {k?.unidade ?? ""}</span></p>
                     {c.comentario && <p className="text-grafite"><LerMais texto={c.comentario} limite={100} /></p>}
                     <p className="rotulo">{c.membros?.nome ?? "—"} · {dataHora(c.registrado_em)}</p>
+                    {podeExcluirCheckin(c) && (
+                      <BotaoConfirmar acao={excluirCheckin.bind(null, projetoId, c.id)} rotulo="Excluir check-in"
+                        pergunta="Excluir? O KR volta ao valor do check-in anterior." confirmar="Excluir" />
+                    )}
                   </li>
                 );
               })}

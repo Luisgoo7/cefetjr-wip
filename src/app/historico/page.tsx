@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Topo } from "@/components/Topo";
 import { LerMais } from "@/components/LerMais";
-import { exigirEu } from "@/lib/sessao";
+import { redirect } from "next/navigation";
+import { exigirEu, soLeitura } from "@/lib/sessao";
 import { COR_STATUS, data, dataHora, num } from "@/lib/formato";
 
 const ENCERRADOS = ["Finalizado", "Fidelizado", "Cancelado", "Venda cancelada", "Paralisado"];
@@ -26,6 +27,7 @@ export default async function Historico({ searchParams }: {
   searchParams: Promise<{ projeto?: string; tipo?: string; de?: string; ate?: string; pagina?: string }>;
 }) {
   const { supabase, eu } = await exigirEu();
+  if (soLeitura(eu.papel)) redirect("/");
   const f = await searchParams;
   const pagina = Math.max(1, Number(f.pagina ?? 1));
   const porPagina = 50;
