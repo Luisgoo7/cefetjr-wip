@@ -45,3 +45,6 @@ next-env.d.ts
 
 # local
 .claude/
+
+# vídeo tutorial (grande demais para o repositório)
+/docs/video/
