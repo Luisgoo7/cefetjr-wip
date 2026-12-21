@@ -107,7 +107,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
               </h1>
             </div>
             <div className="w-full sm:w-auto flex flex-wrap gap-2 items-center">
-            {total && pode("novo_projeto") && <Link href="/projetos/novo" className="btn !bg-turquesa !text-tinta hover:!bg-white">Novo projeto</Link>}
+            {total && pode("novo_projeto") && <Link href="/projetos/novo" className="btn !bg-turquesa !text-noite hover:!bg-white">Novo projeto</Link>}
             <form className="flex-1 min-w-48 sm:w-72">
               <input name="q" defaultValue={q} placeholder="Buscar projeto" aria-label="Buscar projeto"
                 className="!bg-white/10 !border-white/20 !text-white placeholder:!text-white/50" />
@@ -187,7 +187,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
                     <Regua compacta itens={porProjeto.get(l.projeto_id) ?? []} inicio={l.inicio} termino={l.termino} avanco={l.avanco_pct} />
                     <p className="rotulo mt-1.5">
                       {l.total_itens ? `${num(l.avanco_pct)}% · ${l.concluidos}/${l.total_itens} entregas` : "escopo não estruturado"}
-                      {Number(l.atrasados) > 0 && <span className="!text-[#8a6200]"> · {l.atrasados} atrasada(s)</span>}
+                      {Number(l.atrasados) > 0 && <span className="!text-atencao"> · {l.atrasados} atrasada(s)</span>}
                     </p>
                   </div>
                   <dl className="mt-auto pt-4 border-t border-linha grid grid-cols-[1fr_auto_auto] gap-4 items-end">

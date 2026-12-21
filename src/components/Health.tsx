@@ -3,8 +3,8 @@ import { num } from "@/lib/formato";
 /** Faixas do health score: 70+ saudável, 40–69 atenção, abaixo de 40 crítico. Sempre ícone + texto. */
 export const faixaHealth = (n: number) =>
   n >= 70 ? { nome: "Saudável", icone: "●", cls: "bg-traco-claro text-petroleo" }
-  : n >= 40 ? { nome: "Atenção", icone: "▲", cls: "bg-[#fbeecb] text-[#6b4b00]" }
-  : { nome: "Crítico", icone: "■", cls: "bg-[#f8dedb] text-[#8e2418]" };
+  : n >= 40 ? { nome: "Atenção", icone: "▲", cls: "bg-atencao-fundo text-atencao" }
+  : { nome: "Crítico", icone: "■", cls: "bg-critico-fundo text-critico" };
 
 export function SeloHealth({ nota, className = "" }: { nota: number; className?: string }) {
   const f = faixaHealth(Number(nota));

@@ -37,7 +37,7 @@ function Medidores({ itens, cor, vazio }: {
             className="grid grid-cols-[minmax(0,10rem)_1fr_3.5rem] sm:grid-cols-[minmax(0,13rem)_1fr_3.5rem] items-center gap-3 rounded-[10px] px-2 py-1.5 hover:bg-papel focus-visible:bg-papel">
             <span className="text-sm truncate">
               {i.nome}
-              {i.alerta && <span className="ml-2 text-xs font-semibold text-[#8a6200] whitespace-nowrap">▲ {i.alerta}</span>}
+              {i.alerta && <span className="ml-2 text-xs font-semibold text-atencao whitespace-nowrap">▲ {i.alerta}</span>}
             </span>
             <span className="relative h-2 rounded-full bg-linha/70">
               <span className="barra-encher absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.max(0, Math.min(100, i.pct))}%`, background: cor }} />
@@ -101,7 +101,7 @@ export function Dashboard({ linhas, okr, semanas }: {
       </Cartao>
 
       <Cartao titulo="Atividade nos diários" sub={`${totalSem} registros nas últimas ${semanas.length} semanas`}>
-        <div className="h-40 flex items-end gap-2 border-b border-[#c2c2c2]" role="img"
+        <div className="h-40 flex items-end gap-2 border-b border-grafite/40" role="img"
           aria-label={`Registros por semana: ${semanas.map((s) => s.total).join(", ")}`}>
           {semanas.map((s) => (
             <div key={s.inicio} className="group flex-1 h-full flex flex-col justify-end items-center" title={`Semana de ${s.inicio}: ${s.total} registro(s)`}>

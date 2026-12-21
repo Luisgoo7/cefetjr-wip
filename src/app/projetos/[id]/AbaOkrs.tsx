@@ -117,7 +117,7 @@ export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs,
                         </div>
                         <div className="mt-2.5 pr-3"><BarraKR pct={pk} cor={r.cor} /></div>
                         <p className="rotulo mt-2">
-                          <span style={{ color: r.cor }}>● {r.rotulo}</span> · {num(pk)}%
+                          <span aria-hidden style={{ color: r.cor }}>●</span> {r.rotulo} · {num(pk)}%
                           {k.prazo && ` · prazo ${data(k.prazo)}`}
                           {ult[0] && ` · último check-in ${dataHora(ult[0].registrado_em)}`}
                         </p>

@@ -31,7 +31,7 @@ function AntesDepois({ v }: { v: Valor }) {
   const antes = v.antes === null ? null : Number(v.antes), depois = Number(v.depois);
   const max = Math.max(Math.abs(antes ?? 0), Math.abs(depois), 1e-9);
   const varia = antes ? ((depois - antes) / Math.abs(antes)) * 100 : null;
-  const linhas: [string, number, string][] = antes === null ? [] : [["Antes", antes, "#b9cfcd"], ["Depois", depois, "var(--traco)"]];
+  const linhas: [string, number, string][] = antes === null ? [] : [["Antes", antes, "var(--neutro)"], ["Depois", depois, "var(--traco)"]];
   return (
     <article className="cartao p-5 break-inside-avoid">
       <h3 className="font-semibold">{v.titulo}</h3>

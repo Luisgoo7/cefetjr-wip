@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { BotaoTema } from "@/components/BotaoTema";
 import { sair } from "@/app/login/actions";
 import { supabaseServer } from "@/lib/supabase/server";
 import { acessoTotal, NOME_PAPEL, soLeitura, type Eu } from "@/lib/sessao";
@@ -24,7 +25,7 @@ export async function Topo({ eu }: { eu: Eu }) {
           <Link href="/meu-dia" className="hover:text-white inline-flex items-center gap-1.5">
             Meu dia
             {alertas > 0 && (
-              <span className="min-w-5 h-5 px-1.5 rounded-full bg-sinal text-tinta text-xs font-bold inline-flex items-center justify-center"
+              <span className="min-w-5 h-5 px-1.5 rounded-full bg-sinal text-noite text-xs font-bold inline-flex items-center justify-center"
                 aria-label={`${alertas} alerta(s)`}>{alertas > 99 ? "99+" : alertas}</span>
             )}
           </Link>
@@ -39,6 +40,7 @@ export async function Topo({ eu }: { eu: Eu }) {
             <span className="block font-semibold">{eu.nome}</span>
             <span className="rotulo !text-turquesa">{NOME_PAPEL[eu.papel]}</span>
           </span>
+          <BotaoTema />
           <form action={sair}>
             <button className="rounded-[10px] border border-white/20 px-3 py-1.5 text-white/80 hover:text-white hover:border-white/50">Sair</button>
           </form>

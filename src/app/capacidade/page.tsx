@@ -13,7 +13,7 @@ const GRUPOS = [["consultor", "Consultores"], ["gerente", "Gerentes"], ["cs", "C
 function situacao(l: Linha) {
   const n = l.projetos.length, lim = l.disponibilidade_projetos;
   if (lim === null) return n ? { t: `${n} projeto${n > 1 ? "s" : ""}`, cls: "" } : { t: "Sem projeto", cls: "text-petroleo font-semibold" };
-  if (n > lim) return { t: `▲ ${n} de ${lim}, acima do limite`, cls: "text-[#8e2418] font-semibold" };
+  if (n > lim) return { t: `▲ ${n} de ${lim}, acima do limite`, cls: "text-critico font-semibold" };
   if (n === lim) return { t: `${n} de ${lim}, completo`, cls: "" };
   return { t: `${n} de ${lim}, ${lim - n} vaga${lim - n > 1 ? "s" : ""}`, cls: "text-petroleo font-semibold" };
 }
