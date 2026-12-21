@@ -21,7 +21,7 @@ export default function RedefinirSenha() {
           <input name="senha2" type="password" required minLength={8} autoComplete="new-password" className="mt-1" />
         </label>
         {estado?.erro && <p role="alert" className="text-sm text-erro">{estado.erro}</p>}
-        <button className="btn w-full justify-center" disabled={pendente}>{pendente ? "Salvando…" : "Salvar nova senha"}</button>
+        <button className="btn w-full justify-center" disabled={pendente} aria-busy={pendente}>{pendente ? "Salvando…" : "Salvar nova senha"}</button>
       </form>
     </Moldura>
   );

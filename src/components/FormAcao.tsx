@@ -1,6 +1,7 @@
 "use client";
 
 import { startTransition, useActionState, useEffect, useRef } from "react";
+import { Visto } from "./Visto";
 
 type Estado = { erro?: string; ok?: string } | undefined;
 
@@ -26,9 +27,9 @@ export function FormAcao({
     }}>
       {children}
       <div className="flex items-center gap-3 mt-3">
-        <button className="btn" disabled={pendente}>{pendente ? "Salvando…" : botao}</button>
+        <button className="btn" disabled={pendente} aria-busy={pendente}>{pendente ? "Salvando…" : botao}</button>
         {estado?.erro && <p role="alert" className="text-sm text-erro">{estado.erro}</p>}
-        {estado?.ok && <p role="status" className="text-sm text-ok">{estado.ok}</p>}
+        {estado?.ok && <p role="status" className="text-sm text-ok inline-flex items-center gap-1.5"><Visto />{estado.ok}</p>}
       </div>
     </form>
   );

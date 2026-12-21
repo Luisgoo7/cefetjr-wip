@@ -52,10 +52,10 @@ export function Regua({
 
   return (
     <div className="relative select-none" style={{ height: altura }} role="img"
-      aria-label={`Escopo: ${entregas.filter((i) => i.status === "concluido").length} de ${entregas.length} entregas concluídas`}>
+      aria-label={`Escopo: ${entregas.filter((i) => i.status === "concluido").length} de ${entregas.length} entregas concluídas${entregas.some(atrasado) ? `, ${entregas.filter(atrasado).length} atrasada(s)` : ""}`}>
       {/* trilho + avanço */}
       <div className="absolute left-0 right-0 bottom-[6px] h-[3px] bg-linha rounded" />
-      <div className="absolute left-0 bottom-[6px] h-[3px] bg-ok rounded" style={{ width: `${avanco ?? 0}%` }} />
+      <div className="absolute left-0 bottom-[6px] h-[3px] bg-ok rounded transition-[width] duration-500" style={{ width: `${avanco ?? 0}%` }} />
       {/* marcas de régua a cada 5% */}
       {!compacta &&
         Array.from({ length: 21 }).map((_, k) => (
@@ -74,8 +74,8 @@ export function Regua({
         const cor = atrasado(i) ? COR.atrasado : COR[i.status] ?? COR.nao_iniciado;
         const tam = compacta ? 9 : 12;
         return (
-          <span key={i.id} title={`${i.titulo}${i.prazo ? " · " + new Date(i.prazo + "T12:00:00").toLocaleDateString("pt-BR") : ""}`}
-            className="absolute rotate-45 border-2"
+          <span key={i.id} title={`${i.titulo}${i.prazo ? " · " + new Date(i.prazo + "T12:00:00").toLocaleDateString("pt-BR") : ""}${atrasado(i) ? " · atrasada" : ""}`}
+            className="absolute rotate-45 border-2 transition-colors duration-300"
             style={{
               left: `calc(${left}% - ${tam / 2}px)`, bottom: 7 - tam / 2 + 1, width: tam, height: tam,
               borderColor: cor, background: i.status === "concluido" ? cor : "var(--folha)",

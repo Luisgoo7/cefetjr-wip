@@ -17,7 +17,7 @@ export function FormEsqueci({ linkVencido }: { linkVencido: boolean }) {
           <input name="email" type="email" required autoComplete="email" className="mt-1" />
         </label>
         {estado?.erro && <p role="alert" className="text-sm text-erro">{estado.erro}</p>}
-        <button className="btn w-full justify-center" disabled={pendente}>{pendente ? "Enviando…" : "Enviar link"}</button>
+        <button className="btn w-full justify-center" disabled={pendente} aria-busy={pendente}>{pendente ? "Enviando…" : "Enviar link"}</button>
       </form>
     </>
   );

@@ -204,7 +204,7 @@ export function DashboardProjeto({ itens, inicio, termino, registros, avaliacoes
         {kpis.map(([k, v, sub]) => (
           <div key={k} className={`rounded-[16px] p-4 ${k === "Avanço do escopo" ? "bg-tinta text-white" : "cartao"}`}>
             <p className={`rotulo ${k === "Avanço do escopo" ? "!text-turquesa" : ""}`}>{k}</p>
-            <p className="titulo text-2xl lg:text-3xl mt-1 tabular-nums">{v}</p>
+            <p className="titulo text-2xl xl:text-3xl mt-1 tabular-nums">{v}</p>
             {sub && <p className={`text-xs mt-1 truncate ${k === "Atrasadas" && atrasadas ? "font-semibold text-atencao" : k === "Avanço do escopo" ? "text-white/70" : "text-grafite"}`} title={sub}>{sub}</p>}
           </div>
         ))}

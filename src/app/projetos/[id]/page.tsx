@@ -1,3 +1,4 @@
+import { ViewTransition } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Topo } from "@/components/Topo";
@@ -6,6 +7,7 @@ import { FormAcao } from "@/components/FormAcao";
 import { LerMais } from "@/components/LerMais";
 import { SeloHealth } from "@/components/Health";
 import { LogoProjeto } from "@/components/LogoProjeto";
+import { Abas } from "@/components/Abas";
 import { AbaOkrs } from "./AbaOkrs";
 import { AbaFicha, type DadosFicha, type Doc } from "./AbaFicha";
 import { SelectAuto } from "@/components/SelectAuto";
@@ -118,17 +120,19 @@ export default async function Projeto({ params, searchParams }: {
     .map((f) => [f, (equipe ?? []).filter((e) => e.funcao === f).map((e) => (e.membros as unknown as { nome: string })?.nome)] as const)
     .filter(([, n]) => n.length);
 
+  const atrasada = (i: Item) => i.status === "atrasado" || (!!i.prazo && aberto(i) && new Date(i.prazo) < new Date());
+
   const LinhaItem = ({ i }: { i: Item }) => (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 border-t border-linha first:border-t-0">
-      <span className={`w-2.5 h-2.5 rotate-45 shrink-0 border-2 ${i.status === "concluido" ? "bg-ok border-ok" : i.status === "atrasado" || (i.prazo && i.status !== "concluido" && i.status !== "cancelado" && new Date(i.prazo) < new Date()) ? "border-sinal" : "border-traco"}`} />
+    <li data-linha className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 border-t border-linha first:border-t-0">
+      <span className={`w-2.5 h-2.5 rotate-45 shrink-0 border-2 ${i.status === "concluido" ? "bg-ok border-ok" : atrasada(i) ? "border-sinal" : "border-traco"}`} />
       <span className="flex-1 min-w-0">
         <span className={`block truncate ${i.status === "cancelado" ? "line-through text-grafite" : ""}`}>{i.titulo}</span>
-        <span className="rotulo">prazo {data(i.prazo)}{Number(i.peso) !== 1 ? ` · peso ${i.peso}` : ""}
+        <span className="rotulo">{atrasada(i) && <span className="text-atencao">▲ atrasada · </span>}prazo {data(i.prazo)}{Number(i.peso) !== 1 ? ` · peso ${i.peso}` : ""}
           {i.pipefy_url && <> · <a href={i.pipefy_url} target="_blank" rel="noreferrer" className="!text-traco hover:underline underline-offset-4">card no Pipefy ↗</a></>}</span>
       </span>
       {podeEscopo && i.origem !== "pipefy" ? (
         <SelectAuto acao={mudarStatusItem.bind(null, id, i.id)} nome="status" valor={i.status}
-          opcoes={Object.entries(STATUS_ITEM)} rotulo={`Status de ${i.titulo}`} className="!w-32 sm:!w-36 shrink-0" />
+          opcoes={Object.entries(STATUS_ITEM)} rotulo={`Status de ${i.titulo}`} className="!w-40 shrink-0" />
       ) : (
         <span className="text-sm text-grafite">{STATUS_ITEM[i.status]}</span>
       )}
@@ -183,7 +187,9 @@ export default async function Projeto({ params, searchParams }: {
         <header className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex gap-4 sm:gap-5 items-start">
             <div className="shrink-0 space-y-2">
-              <LogoProjeto url={logoUrl} nome={p.nome} className="w-16 h-16 sm:w-28 sm:h-28 text-[0.6rem] sm:text-base rounded-[14px] sm:rounded-[20px]" />
+              <ViewTransition name={`logo-${id}`} share="morph" default="none">
+                <LogoProjeto url={logoUrl} nome={p.nome} className="w-16 h-16 sm:w-28 sm:h-28 text-[0.6rem] sm:text-base rounded-[14px] sm:rounded-[20px]" />
+              </ViewTransition>
             </div>
             <div className="min-w-0">
             <p className="rotulo">{p.servico ?? "serviço não informado"}{p.interno ? " · projeto interno" : ""}</p>
@@ -223,15 +229,10 @@ export default async function Projeto({ params, searchParams }: {
         </section>
 
         {/* abas */}
-        <nav className="flex gap-1 border-b border-linha overflow-x-auto overflow-y-hidden whitespace-nowrap [scrollbar-width:none]" aria-label="Seções do projeto">
-          {[["geral", "Visão geral"], ["ficha", "Ficha"], ["okrs", "OKRs"], ["diario", "Diário"], ["registro", "Registro"]].filter(([k]) => abas.includes(k)).map(([k, rot]) => (
-            <Link key={k} href={k === "geral" ? `/projetos/${id}` : `/projetos/${id}?aba=${k}`}
-              aria-current={aba === k ? "page" : undefined}
-              className={`px-4 py-2.5 -mb-px border-b-2 text-sm font-semibold ${aba === k ? "border-traco text-tinta" : "border-transparent text-grafite hover:text-tinta"}`}>
-              {rot}
-            </Link>
-          ))}
-        </nav>
+        <Abas rotulo="Seções do projeto" atual={aba}
+          itens={[["geral", "Visão geral"], ["ficha", "Ficha"], ["okrs", "OKRs"], ["diario", "Diário"], ["registro", "Registro"]]
+            .filter(([k]) => abas.includes(k))
+            .map(([k, rot]) => ({ k, rot, href: k === "geral" ? `/projetos/${id}` : `/projetos/${id}?aba=${k}` }))} />
 
         {sp.aviso === "incompleto" && (
           <p role="alert" className="cartao p-4 text-sm">O projeto foi criado, mas parte da equipe ou dos links não foi salva. Confira e complete aqui na ficha.</p>
@@ -269,7 +270,7 @@ export default async function Projeto({ params, searchParams }: {
           <div className="mt-5 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_20rem] gap-6">
             <div>
               {macros.map((m) => (
-                <div key={m.id} className="mb-4">
+                <div key={m.id} data-linha className="mb-4">
                   <h3 className="font-semibold flex flex-wrap items-baseline gap-x-2">{m.titulo}<span className="rotulo">macroetapa</span>
                     {m.drive_url && <a href={m.drive_url} target="_blank" rel="noreferrer" className="text-sm font-normal text-traco hover:underline underline-offset-4">pasta da etapa no Drive ↗</a>}
                   </h3>
@@ -370,7 +371,7 @@ export default async function Projeto({ params, searchParams }: {
               <h2 className="titulo text-xl font-bold">Satisfação do cliente</h2>
               <ul className="mt-3 text-sm divide-y divide-linha">
                 {(avaliacoes ?? []).map((a) => (
-                  <li key={a.id} className="py-1.5">
+                  <li key={a.id} data-linha className="py-1.5">
                     <div className="flex justify-between gap-2">
                       <span>{String(a.tipo).toUpperCase()} <span className="rotulo">{a.etapa === "intermediaria" ? "intermediária" : a.etapa}{a.origem === "planilha" ? " · planilha" : ""}</span></span>
                       <span className="font-semibold tabular-nums">{num(a.valor, 2)}</span>
@@ -437,7 +438,7 @@ export default async function Projeto({ params, searchParams }: {
                           <summary className="rotulo cursor-pointer hover:!text-tinta">corrigir medições</summary>
                           <ul className="mt-2 space-y-2">
                             {meds.slice(0, 6).map((md: { id: number; valor: number; referencia: string }) => (
-                              <li key={md.id} className="rounded-[10px] bg-papel p-2">
+                              <li key={md.id} data-linha className="rounded-[10px] bg-papel p-2">
                                 <FormAcao acao={editarMedicao.bind(null, id, md.id)} botao="Salvar" limpar={false} className="grid grid-cols-2 gap-2 [&>div]:col-span-2 [&>div]:mt-0">
                                   <input name="valor" inputMode="decimal" defaultValue={String(md.valor).replace(".", ",")} aria-label={`Valor da medição de ${data(md.referencia)}`} />
                                   <input name="referencia" type="date" defaultValue={md.referencia} aria-label="Referência" />
@@ -485,7 +486,7 @@ export default async function Projeto({ params, searchParams }: {
               )}
               <ul className="mt-4 text-sm divide-y divide-linha">
                 {(healths ?? []).slice(0, 6).map((h) => (
-                  <li key={h.id} className="py-2">
+                  <li key={h.id} data-linha className="py-2">
                     <div className="flex justify-between gap-2"><span className="text-grafite">{dataHora(h.registrado_em)}{h.membros?.nome ? ` · ${h.membros.nome}` : ""}</span><span className="font-semibold tabular-nums">{h.nota}</span></div>
                     {h.motivo && <LerMais texto={h.motivo} limite={120} />}
                     {pode("satisfacao") && (total || (ehCS && h.registrado_por === eu.membro_id)) && (
@@ -521,7 +522,7 @@ const MANUAIS = ["nota", "reuniao", "entrega", "feedback_cliente", "risco", "out
 function LinhaRegistro({ r, projetoId, corrigir }: { r: Registro; projetoId: number; corrigir: boolean }) {
   const editado = !r.automatico && new Date(r.updated_at).getTime() - new Date(r.criado_em).getTime() > 60000;
   return (
-    <li className="pl-5 pb-4 relative">
+    <li data-linha className="pl-5 pb-4 relative">
       <span className={`absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full ${MARCA_REG[r.tipo] ?? "bg-grafite"}`} />
       <p className="rotulo">{TIPO_REG[r.tipo] ?? r.tipo} · {dataHora(r.criado_em)}{r.membros?.nome ? ` · ${r.membros.nome}` : r.origem === "planilha" ? " · planilha" : ""}{editado ? " · editado" : ""}</p>
       <p className="text-sm font-medium"><LerMais texto={r.titulo} /></p>

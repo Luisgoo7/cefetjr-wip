@@ -16,7 +16,7 @@ export function FormEntrar() {
         <input name="senha" type="password" required autoComplete="current-password" className="mt-1" />
       </label>
       {estado?.erro && <p role="alert" className="text-sm text-erro">{estado.erro}</p>}
-      <button className="btn w-full justify-center" disabled={pendente}>{pendente ? "Entrando…" : "Entrar"}</button>
+      <button className="btn w-full justify-center" disabled={pendente} aria-busy={pendente}>{pendente ? "Entrando…" : "Entrar"}</button>
     </form>
   );
 }

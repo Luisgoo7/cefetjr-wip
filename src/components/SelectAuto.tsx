@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useOptimistic, useState, useTransition } from "react";
+import { Visto } from "./Visto";
 
 type Estado = { erro?: string; ok?: string } | undefined | void;
 
@@ -15,24 +16,30 @@ export function SelectAuto({ acao, nome, valor, opcoes, rotulo, className = "" }
 }) {
   const [salvando, iniciar] = useTransition();
   const [erro, setErro] = useState<string>();
-  const [atual, setAtual] = useState(valor);
+  const [salvo, setSalvo] = useState(false);
+  const [atual, setAtual] = useOptimistic(valor);
   return (
     <span className="inline-flex flex-col items-end gap-1">
-      <select name={nome} value={atual} aria-label={rotulo} disabled={salvando} aria-invalid={!!erro}
-        className={`!py-1 text-sm ${salvando ? "opacity-60" : ""} ${className}`}
-        onChange={(e) => {
-          const novo = e.currentTarget.value, antes = atual;
-          setAtual(novo);
-          setErro(undefined);
-          const f = new FormData();
-          f.set(nome, novo);
-          iniciar(async () => {
-            const r = await acao(f);
-            if (r && r.erro) { setErro(r.erro); setAtual(antes); }
-          });
-        }}>
-        {opcoes.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-      </select>
+      <span className="relative">
+        <span role="status" className="absolute right-full mr-1.5 top-1/2 -translate-y-1/2 text-ok">{salvo && !salvando && <><Visto className="block" /><span className="sr-only">Salvo</span></>}</span>
+        {/* continua ativo enquanto salva: desativar tiraria o foco de quem usa o teclado */}
+        <select name={nome} value={atual} aria-label={rotulo} aria-busy={salvando} aria-invalid={!!erro}
+          className={`!py-1 text-sm ${className}`}
+          onChange={(e) => {
+            const novo = e.currentTarget.value;
+            const f = new FormData();
+            f.set(nome, novo);
+            setErro(undefined);
+            setSalvo(false);
+            iniciar(async () => {
+              setAtual(novo);
+              const r = await acao(f).catch(() => ({ erro: "Sem conexão. Tente de novo." }));
+              if (r && r.erro) setErro(r.erro); else setSalvo(true);
+            });
+          }}>
+          {opcoes.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+      </span>
       {erro && <span role="alert" className="text-xs text-erro max-w-56 text-right">{erro}</span>}
     </span>
   );

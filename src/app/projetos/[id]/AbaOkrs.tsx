@@ -4,6 +4,8 @@ import { Anel, BarraKR } from "@/components/okr/Visual";
 import { dataHora, data, num } from "@/lib/formato";
 import { progresso, progressoObjetivo, ritmo, type Checkin, type KR, type Objetivo } from "@/lib/okr";
 import { BotaoConfirmar } from "@/components/BotaoConfirmar";
+import { NumeroVivo } from "@/components/NumeroVivo";
+import { Visto } from "@/components/Visto";
 import { LerMais } from "@/components/LerMais";
 import { criarKR, criarObjetivo, editarKR, editarObjetivo, excluirCheckin, excluirKR, excluirObjetivo, fazerCheckin } from "./actions";
 
@@ -38,7 +40,7 @@ export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs,
       {/* resumo */}
       <section className="cartao !rounded-[20px] p-5 md:p-6 grid md:grid-cols-[auto_1fr] gap-6 items-center">
         <Anel pct={geral} tamanho={112} espessura={10} cor="var(--petroleo)">
-          <span className="titulo text-2xl">{num(geral)}%</span>
+          <span className="titulo text-2xl"><NumeroVivo valor={`${num(geral)}%`} /></span>
           <span className="rotulo">geral</span>
         </Anel>
         <dl className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -68,10 +70,10 @@ export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs,
             const ks2 = krsDe(o.id);
             const p = progressoObjetivo(ks2);
             return (
-              <article key={o.id} className="cartao !rounded-[20px] p-5 md:p-6">
+              <article key={o.id} data-linha className="cartao !rounded-[20px] p-5 md:p-6">
                 <header className="flex gap-5 items-center">
                   <Anel pct={p} tamanho={92} espessura={9} cor={p >= 100 ? "var(--ok)" : "var(--petroleo)"}>
-                    <span className="titulo text-xl">{num(p)}%</span>
+                    <span className="titulo text-xl"><NumeroVivo valor={`${num(p)}%`} /></span>
                   </Anel>
                   <div className="min-w-0">
                     <p className="rotulo">Objetivo {idx + 1}{o.periodo ? ` · ${o.periodo}` : ""}{p >= 100 ? " · concluído" : ""}</p>
@@ -107,11 +109,11 @@ export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs,
                     const r = ritmo(k, k.created_at);
                     const ult = checkins.filter((c) => c.kr_id === k.id);
                     return (
-                      <li key={k.id}>
+                      <li key={k.id} data-linha>
                         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                          <p className="font-semibold">{k.titulo}</p>
+                          <p className="font-semibold">{k.titulo}{pk >= 100 && <Visto className="ml-1.5 text-ok align-[-2px]" />}</p>
                           <p className="text-sm tabular-nums">
-                            <span className="titulo text-lg">{num(k.valor_atual ?? k.valor_inicial, 2)}</span>
+                            <span className="titulo text-lg"><NumeroVivo valor={num(k.valor_atual ?? k.valor_inicial, 2)} /></span>
                             <span className="text-grafite"> / {num(k.meta, 2)} {k.unidade ?? ""}</span>
                           </p>
                         </div>
@@ -204,7 +206,7 @@ export function PainelOkrs({ projetoId, podeEditar, podeCheckin, objetivos, krs,
               {checkins.slice(0, 8).map((c) => {
                 const k = krs.find((x) => x.id === c.kr_id);
                 return (
-                  <li key={c.id} className="text-sm border-l-2 border-traco pl-3">
+                  <li key={c.id} data-linha className="text-sm border-l-2 border-traco pl-3">
                     <p className="font-medium">{k?.titulo}: <span className="tabular-nums">{num(c.valor, 2)} {k?.unidade ?? ""}</span></p>
                     {c.comentario && <p className="text-grafite"><LerMais texto={c.comentario} limite={100} /></p>}
                     <p className="rotulo">{c.membros?.nome ?? "—"} · {dataHora(c.registrado_em)}</p>

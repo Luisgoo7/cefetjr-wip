@@ -30,7 +30,7 @@ export default function PrimeiroAcesso() {
             <input name="senha2" type="password" required minLength={8} autoComplete="new-password" className="mt-1" />
           </label>
           {estado?.erro && <p role="alert" className="text-sm text-erro">{estado.erro}</p>}
-          <button className="btn w-full justify-center" disabled={pendente}>{pendente ? "Criando…" : "Criar acesso"}</button>
+          <button className="btn w-full justify-center" disabled={pendente} aria-busy={pendente}>{pendente ? "Criando…" : "Criar acesso"}</button>
         </form>
       )}
       <p className="text-sm text-grafite mt-6">

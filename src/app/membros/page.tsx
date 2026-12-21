@@ -59,7 +59,7 @@ export default async function Membros({ searchParams }: { searchParams: Promise<
                     {m.ativo && m.id !== eu.membro_id && (m.papel !== "diretor" || eu.papel === "diretor") && (
                       <div className="mt-1.5">
                         <BotaoConfirmar acao={desligarMembro.bind(null, m.id)} rotulo="Desligar"
-                          pergunta={`Desligar ${m.nome}? Perde o acesso e sai das equipes em andamento.`} confirmar="Desligar" />
+                          pergunta={`Desligar ${m.nome}? Perde o acesso e sai das equipes em andamento.`} confirmar="Segure para desligar" segurar />
                       </div>
                     )}
                   </td>

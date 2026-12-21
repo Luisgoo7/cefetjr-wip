@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { Visto } from "./Visto";
 import { registrarDocumento } from "@/app/projetos/[id]/actions";
 
 const ACEITOS = ".pdf,.doc,.docx,.ppt,.pptx,.xlsx,.png,.jpg,.jpeg";
@@ -46,9 +47,9 @@ export function UploadDocumento({ projetoId }: { projetoId: number }) {
       </select>
       <input name="arquivo" type="file" accept={ACEITOS} aria-label="Arquivo" className="sm:col-span-2 !p-1.5" />
       <div className="sm:col-span-2 flex items-center gap-3">
-        <button className="btn" disabled={enviando}>{enviando ? "Enviando…" : "Anexar documento"}</button>
+        <button className="btn" disabled={enviando} aria-busy={enviando}>{enviando ? "Enviando…" : "Anexar documento"}</button>
         {msg?.erro && <p role="alert" className="text-sm text-erro">{msg.erro}</p>}
-        {msg?.ok && <p role="status" className="text-sm text-ok">{msg.ok}</p>}
+        {msg?.ok && <p role="status" className="text-sm text-ok inline-flex items-center gap-1.5"><Visto />{msg.ok}</p>}
       </div>
     </form>
   );
