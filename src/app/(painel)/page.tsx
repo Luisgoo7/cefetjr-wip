@@ -1,4 +1,6 @@
+import { ViewTransition } from "react";
 import Link from "next/link";
+import { Abas } from "@/components/Abas";
 import { Topo } from "@/components/Topo";
 import { Regua, type ItemRegua } from "@/components/Regua";
 import { LogoProjeto } from "@/components/LogoProjeto";
@@ -107,7 +109,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
               </h1>
             </div>
             <div className="w-full sm:w-auto flex flex-wrap gap-2 items-center">
-            {total && pode("novo_projeto") && <Link href="/projetos/novo" className="btn !bg-turquesa !text-tinta hover:!bg-white">Novo projeto</Link>}
+            {total && pode("novo_projeto") && <Link href="/projetos/novo" className="btn !bg-turquesa !text-noite hover:!bg-white">Novo projeto</Link>}
             <form className="flex-1 min-w-48 sm:w-72">
               <input name="q" defaultValue={q} placeholder="Buscar projeto" aria-label="Buscar projeto"
                 className="!bg-white/10 !border-white/20 !text-white placeholder:!text-white/50" />
@@ -136,12 +138,8 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
 
         {sp.aviso === "senha" && <p role="status" className="cartao mt-6 p-4 text-sm border-l-4 !border-l-ok">Senha alterada. Use a nova senha nos próximos acessos.</p>}
 
-        {!leitor && <nav className="mt-6 flex gap-1 border-b border-linha" aria-label="Visão da carteira">
-          {[["projetos", "Projetos"], ["dashboard", "Dashboard"]].map(([k, rot]) => (
-            <Link key={k} href={k === "projetos" ? "/" : "/?vista=dashboard"} aria-current={vista === k ? "page" : undefined}
-              className={`px-4 py-2.5 -mb-px border-b-2 text-sm font-semibold ${vista === k ? "border-traco text-tinta" : "border-transparent text-grafite hover:text-tinta"}`}>{rot}</Link>
-          ))}
-        </nav>}
+        {!leitor && <Abas className="mt-6" rotulo="Visão da carteira" atual={vista}
+          itens={[{ k: "projetos", rot: "Projetos", href: "/" }, { k: "dashboard", rot: "Dashboard", href: "/?vista=dashboard" }]} />}
 
         {vista === "dashboard" ? (
           <div className="mt-5">
@@ -149,28 +147,27 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
             {podeGerais && <IndicadoresGerais indicadores={gerais ?? []} podeCriar={pode("indicadores")} podeMedir={pode("medicoes")} />}
           </div>
         ) : (<>
-        <nav className="mt-5 flex flex-wrap gap-2 text-sm" aria-label="Filtrar por status">
-          <Link href="/" className={`px-3 py-1 rounded-full border ${!status && !arquivados ? "bg-petroleo text-white border-petroleo" : "border-linha bg-folha"}`}>Todos</Link>
-          {STATUS_PROJETO.map((s) => (
-            <Link key={s} href={`/?status=${encodeURIComponent(s)}`}
-              className={`px-3 py-1 rounded-full border ${status === s ? "bg-petroleo text-white border-petroleo" : "border-linha bg-folha"}`}>{s}</Link>
-          ))}
-          <Link href="/?arquivados=1" className={`px-3 py-1 rounded-full border ${arquivados ? "bg-petroleo text-white border-petroleo" : "border-dashed border-grafite/50 bg-folha"}`}>Arquivados</Link>
-        </nav>
+        <Abas className="mt-5" estilo="pilula" rotulo="Filtrar por status" atual={arquivados ? "arquivados" : status ?? "todos"} itens={[
+          { k: "todos", rot: "Todos", href: "/" },
+          ...STATUS_PROJETO.map((s) => ({ k: s, rot: s, href: `/?status=${encodeURIComponent(s)}` })),
+          { k: "arquivados", rot: "Arquivados", href: "/?arquivados=1" },
+        ]} />
 
         {L.length === 0 && (
           <p className="cartao mt-4 p-8 text-center text-grafite">
             {arquivados ? "Nenhum projeto arquivado. Para arquivar, abra a ficha do projeto." : q || status ? "Nenhum projeto com esse filtro." : leitor ? "Você ainda não está na equipe de nenhum projeto. Quando a diretoria te colocar em uma equipe, ele aparece aqui." : "Você ainda não está em nenhum projeto. Quando a diretoria te colocar como gerente ou CS, ele aparece aqui."}
           </p>
         )}
-        <ul className="mt-5 grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
+        <ul className="em-sequencia mt-5 grid sm:grid-cols-2 xl:grid-cols-3 gap-5">
           {L.map((l) => (
             <li key={l.projeto_id}>
               <Link href={`/projetos/${l.projeto_id}`}
                 className="group cartao !rounded-[20px] overflow-hidden flex flex-col h-full hover:border-traco hover:shadow-[0_12px_32px_-16px_rgb(0_24_30/0.35)] transition">
                 <div className="relative">
-                  <LogoProjeto url={logos.get(l.projeto_id) ?? null} nome={l.nome}
-                    className="h-40 w-full !border-0 !border-b !border-linha text-[1.4rem]" />
+                  <ViewTransition name={`logo-${l.projeto_id}`} share="morph" default="none">
+                    <LogoProjeto url={logos.get(l.projeto_id) ?? null} nome={l.nome}
+                      className="h-40 w-full !border-0 !border-b !border-linha text-[1.4rem]" />
+                  </ViewTransition>
                   <span className={`absolute top-3 left-3 text-xs font-semibold px-2.5 py-1 rounded-full shadow-sm ${COR_STATUS[l.status ?? ""] ?? "bg-linha"}`}>
                     {l.status ?? "sem status"}
                   </span>
@@ -187,7 +184,7 @@ export default async function Painel({ searchParams }: { searchParams: Promise<{
                     <Regua compacta itens={porProjeto.get(l.projeto_id) ?? []} inicio={l.inicio} termino={l.termino} avanco={l.avanco_pct} />
                     <p className="rotulo mt-1.5">
                       {l.total_itens ? `${num(l.avanco_pct)}% · ${l.concluidos}/${l.total_itens} entregas` : "escopo não estruturado"}
-                      {Number(l.atrasados) > 0 && <span className="!text-[#8a6200]"> · {l.atrasados} atrasada(s)</span>}
+                      {Number(l.atrasados) > 0 && <span className="!text-atencao"> · {l.atrasados} atrasada(s)</span>}
                     </p>
                   </div>
                   <dl className="mt-auto pt-4 border-t border-linha grid grid-cols-[1fr_auto_auto] gap-4 items-end">

@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { Visto } from "./Visto";
 import { salvarLogo } from "@/app/projetos/[id]/actions";
 
 /** Gerente/diretoria escolhe a logo do cliente; ela vira a imagem do card do projeto no painel. */
@@ -32,11 +33,11 @@ export function UploadLogo({ projetoId, temLogo }: { projetoId: number; temLogo:
   return (
     <div className="flex items-center gap-3">
       <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={escolher} aria-label="Logo do cliente" />
-      <button type="button" className="btn btn-linha" disabled={enviando} onClick={() => input.current?.click()}>
+      <button type="button" className="btn btn-linha" disabled={enviando} aria-busy={enviando} onClick={() => input.current?.click()}>
         {enviando ? "Enviando…" : temLogo ? "Trocar logo do cliente" : "Adicionar logo do cliente"}
       </button>
       {msg?.erro && <p role="alert" className="text-sm text-erro">{msg.erro}</p>}
-      {msg?.ok && <p role="status" className="text-sm text-ok">{msg.ok}</p>}
+      {msg?.ok && <p role="status" className="text-sm text-ok inline-flex items-center gap-1.5"><Visto />{msg.ok}</p>}
     </div>
   );
 }

@@ -11,7 +11,7 @@ export const COR_STATUS: Record<string, string> = {
   "Em andamento": "bg-traco-claro text-traco",
   Finalizado: "bg-ok/15 text-ok",
   Fidelizado: "bg-ok/25 text-ok",
-  Paralisado: "bg-sinal/20 text-[#8a6200]",
+  Paralisado: "bg-sinal/20 text-atencao",
   Cancelado: "bg-erro/10 text-erro",
   "Venda cancelada": "bg-erro/10 text-erro",
 };

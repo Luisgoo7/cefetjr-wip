@@ -14,9 +14,9 @@ type Entrega = {
 const fuso = "America/Sao_Paulo";
 const diaISO = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: fuso });
 const GRAVIDADE: Record<number, { rotulo: string; cor: string }> = {
-  3: { rotulo: "Urgente", cor: "border-erro" },
-  2: { rotulo: "Atenção", cor: "border-sinal" },
-  1: { rotulo: "Lembrete", cor: "border-traco" },
+  3: { rotulo: "■ Urgente", cor: "border-erro bg-critico-fundo/60" },
+  2: { rotulo: "▲ Atenção", cor: "border-sinal bg-papel" },
+  1: { rotulo: "● Lembrete", cor: "border-traco bg-papel" },
 };
 const LIMITE = 25;
 
@@ -115,7 +115,7 @@ export default async function MeuDia() {
             <p className="text-sm text-grafite">O que precisa da sua atenção nos projetos. Dispensar esconde por 7 dias, ou até a situação mudar.</p>
             <ul className="mt-4 space-y-2">
               {alertas.slice(0, LIMITE).map((a) => (
-                <li key={a.chave} className={`border-l-4 ${GRAVIDADE[a.gravidade]?.cor ?? "border-linha"} bg-papel rounded-r-[12px] p-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-1`}>
+                <li key={a.chave} data-linha className={`border-l-4 ${GRAVIDADE[a.gravidade]?.cor ?? "border-linha bg-papel"} rounded-r-[12px] p-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-1`}>
                   <div className="min-w-0">
                     <p className="rotulo">{GRAVIDADE[a.gravidade]?.rotulo} · {a.projeto}</p>
                     <p className="font-semibold">{a.titulo}</p>
@@ -123,7 +123,7 @@ export default async function MeuDia() {
                   </div>
                   <div className="flex items-center gap-4 shrink-0">
                     <Link href={a.aba === "geral" ? `/projetos/${a.projeto_id}` : `/projetos/${a.projeto_id}?aba=${a.aba}`}
-                      className="text-sm font-semibold text-traco underline-offset-4 hover:underline">Abrir</Link>
+                      className="alvo text-sm font-semibold text-traco underline-offset-4 hover:underline">Abrir</Link>
                     <BotaoDispensar chave={a.chave} />
                   </div>
                 </li>

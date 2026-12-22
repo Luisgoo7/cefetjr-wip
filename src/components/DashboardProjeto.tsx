@@ -39,7 +39,7 @@ function Medidores({ itens, cor, vazio }: {
         <li key={i.id} title={i.dica} className="grid grid-cols-[minmax(0,11rem)_1fr_3.5rem] items-center gap-3 rounded-[10px] px-2 py-1.5 hover:bg-papel">
           <span className="text-sm truncate">
             {i.nome}
-            {i.alerta && <span className="block text-xs font-semibold text-[#8a6200]">▲ {i.alerta}</span>}
+            {i.alerta && <span className="block text-xs font-semibold text-atencao">▲ {i.alerta}</span>}
           </span>
           <span className="relative h-2 rounded-full bg-linha/70">
             <span className="barra-encher absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.max(0, Math.min(100, i.pct))}%`, background: cor }} />
@@ -99,12 +99,12 @@ function CurvaEntregas({ entregas, inicio, termino }: { entregas: ItemDash[]; in
         {hojeDentro && (
           <g>
             <line x1={x(hoje)} x2={x(hoje)} y1={m.t} y2={H - m.b} stroke="var(--sinal)" strokeDasharray="3 3" />
-            <text x={x(hoje)} y={m.t - 3} textAnchor="middle" fontSize="10" fontWeight="600" fill="#8a6200">hoje</text>
+            <text x={x(hoje)} y={m.t - 3} textAnchor="middle" fontSize="10" fontWeight="600" fill="var(--atencao)">hoje</text>
           </g>
         )}
         <path d={plan} fill="none" stroke="var(--grafite)" strokeWidth="2" strokeDasharray="5 4" />
         <path d={real} fill="none" stroke="var(--traco)" strokeWidth="2.5" />
-        <circle cx={x(ultimo)} cy={y(feitoEm(ultimo))} r="4.5" fill="var(--traco)" stroke="#fff" strokeWidth="2" />
+        <circle cx={x(ultimo)} cy={y(feitoEm(ultimo))} r="4.5" fill="var(--traco)" stroke="var(--folha)" strokeWidth="2" />
         <text x={W - m.r} y={H - 8} textAnchor="end" fontSize="11" fill="var(--grafite)">{curta(fim)}</text>
         <text x={m.l} y={H - 8} fontSize="11" fill="var(--grafite)">{curta(ini)}</text>
         {/* camada de hover: uma faixa por amostra, com dica nativa */}
@@ -122,8 +122,8 @@ const ORDEM_STATUS = [
   ["concluido", "Concluída", "var(--traco)"],
   ["em_andamento", "Em andamento", "var(--petroleo)"],
   ["atrasado", "Atrasada", "var(--sinal)"],
-  ["nao_iniciado", "Não iniciada", "#b9cfcd"],
-  ["cancelado", "Cancelada", "#e6ecec"],
+  ["nao_iniciado", "Não iniciada", "var(--neutro)"],
+  ["cancelado", "Cancelada", "var(--neutro-claro)"],
 ] as const;
 
 export function DashboardProjeto({ itens, inicio, termino, registros, avaliacoes, okrs, indicadores, health }: {
@@ -204,8 +204,8 @@ export function DashboardProjeto({ itens, inicio, termino, registros, avaliacoes
         {kpis.map(([k, v, sub]) => (
           <div key={k} className={`rounded-[16px] p-4 ${k === "Avanço do escopo" ? "bg-tinta text-white" : "cartao"}`}>
             <p className={`rotulo ${k === "Avanço do escopo" ? "!text-turquesa" : ""}`}>{k}</p>
-            <p className="titulo text-2xl lg:text-3xl mt-1 tabular-nums">{v}</p>
-            {sub && <p className={`text-xs mt-1 truncate ${k === "Atrasadas" && atrasadas ? "font-semibold text-[#8a6200]" : k === "Avanço do escopo" ? "text-white/70" : "text-grafite"}`} title={sub}>{sub}</p>}
+            <p className="titulo text-2xl xl:text-3xl mt-1 tabular-nums">{v}</p>
+            {sub && <p className={`text-xs mt-1 truncate ${k === "Atrasadas" && atrasadas ? "font-semibold text-atencao" : k === "Avanço do escopo" ? "text-white/70" : "text-grafite"}`} title={sub}>{sub}</p>}
           </div>
         ))}
       </section>
@@ -228,7 +228,7 @@ export function DashboardProjeto({ itens, inicio, termino, registros, avaliacoes
                 {porStatus.map((s) => (
                   <li key={s.k} className="flex items-center gap-2 text-sm">
                     <span className="w-3 h-3 rounded-[3px] shrink-0" style={{ background: s.cor, border: s.k === "cancelado" ? "1px solid var(--linha)" : undefined }} />
-                    <span className="flex-1">{s.k === "atrasado" && <span className="text-[#8a6200] font-semibold">▲ </span>}{s.rot}</span>
+                    <span className="flex-1">{s.k === "atrasado" && <span className="text-atencao font-semibold">▲ </span>}{s.rot}</span>
                     <span className="tabular-nums font-semibold">{s.n}</span>
                     <span className="tabular-nums text-grafite w-10 text-right">{num((100 * s.n) / entregas.length)}%</span>
                   </li>
@@ -248,7 +248,7 @@ export function DashboardProjeto({ itens, inicio, termino, registros, avaliacoes
         </Cartao>
 
         <Cartao titulo="Atividade no diário" sub={`${semanas.reduce((a, s) => a + s.total, 0)} registros nas últimas 12 semanas`}>
-          <div className="h-36 flex items-end gap-1.5 border-b border-[#c2c2c2]" role="img"
+          <div className="h-36 flex items-end gap-1.5 border-b border-grafite/40" role="img"
             aria-label={`Registros por semana: ${semanas.map((s) => s.total).join(", ")}`}>
             {semanas.map((s) => (
               <div key={s.inicio} className="group flex-1 h-full flex flex-col justify-end items-center" title={`Semana de ${s.inicio}: ${s.total} registro(s)`}>
