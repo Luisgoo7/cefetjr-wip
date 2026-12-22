@@ -118,6 +118,8 @@ create or replace function private.log_escopo()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare v_mud text[];
 begin
+  -- importação (Pipefy, escopos em lote) não escreve no diário item a item
+  if coalesce(current_setting('wip.importando', true), '') = '1' then return null; end if;
   if tg_op = 'INSERT' then
     perform private.registrar(new.projeto_id, 'escopo', 'Escopo: ' || new.tipo || ' "' || new.titulo || '" adicionada',
       jsonb_build_object('item_id', new.id, 'prazo', new.prazo));

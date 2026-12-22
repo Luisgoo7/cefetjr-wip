@@ -146,6 +146,17 @@ await testar("excluir item do escopo vai para o diário", async () => {
   const l = await q("select titulo from public.projeto_registros where projeto_id = $1 and tipo = 'escopo' order by id desc limit 1", [P1]);
   igual(l[0].titulo, 'Escopo: entrega "Item errado" excluída');
 });
+await testar("importação do Pipefy não enche o diário", async () => {
+  const conta = async () => (await q("select count(*)::int n from public.projeto_registros where projeto_id = $1 and tipo = 'escopo'", [P3]))[0].n;
+  const card = (titulo) => JSON.stringify([{ id: "c1", title: titulo, url: "https://x", created_at: "2026-01-01T00:00:00Z", due_date: null,
+    current_phase: { name: "Em andamento", done: false }, fields: [], assignees: [], phases_history: [] }]);
+  const antes = await conta();
+  await q("select public.importar_pipefy($1, $2::jsonb)", [P3, card("Card A")]);
+  igual((await q("select titulo from public.escopo_itens where pipefy_card_id = 'c1'"))[0]?.titulo, "Card A", "importou");
+  await q("select public.importar_pipefy($1, $2::jsonb)", [P3, card("Card B")]);
+  await q("select public.importar_pipefy($1, '[]'::jsonb)", [P3]);
+  igual(await conta(), antes);
+});
 await testar("CS corrige o próprio health score; gerente não", async () => {
   const [{ id }] = await q("select id from public.health_scores where projeto_id = $1", [P1]);
   const a = await como(db, U.cs.uid, (t) => t.query("update public.health_scores set nota = 35 where id = $1", [id]));
