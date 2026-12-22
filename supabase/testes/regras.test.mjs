@@ -209,5 +209,29 @@ await testar("diretoria vê alertas de todos os projetos em andamento", async ()
   igual(ps, [P1, P3].sort((a, b) => a - b));
 });
 
+// ---------------------------------------------------------------- renomear membro
+await testar("renomear guarda o nome antigo e a planilha não duplica a pessoa", async () => {
+  const antes = (await q("select count(*)::int n from public.membros"))[0].n;
+  await como(db, U.cyb.uid, (t) => t.query("update public.membros set nome = '  Nome   Corrigido ' where id = $1", [U.con2.id]));
+  igual((await q("select nome from public.membros where id = $1", [U.con2.id]))[0].nome, "Nome Corrigido");
+  igual(Number((await q("select private.resolver_membro('Pessoa con2') id"))[0].id), Number(U.con2.id), "nome antigo");
+  igual(Number((await q("select private.resolver_membro('nome corrigido') id"))[0].id), Number(U.con2.id), "nome novo");
+  igual((await q("select count(*)::int n from public.membros"))[0].n, antes, "ninguém duplicado");
+});
+await testar("renomear recusa nome de outra pessoa, mesmo com acento diferente", () => deveFalhar(() => como(db, U.dir.uid, (t) =>
+  t.query("update public.membros set nome = 'PÊSSOA ger' where id = $1", [U.con2.id])), "outra pessoa"));
+await testar("renomear recusa nome antigo de outra pessoa", () => deveFalhar(() => como(db, U.dir.uid, (t) =>
+  t.query("update public.membros set nome = 'Pessoa con2' where id = $1", [U.ger.id])), "outra pessoa"));
+await testar("renomear recusa nome vazio", () => deveFalhar(() => como(db, U.dir.uid, (t) =>
+  t.query("update public.membros set nome = '  ' where id = $1", [U.con2.id])), "Informe o nome"));
+await testar("dá para voltar ao nome antigo", async () => {
+  await como(db, U.dir.uid, (t) => t.query("update public.membros set nome = 'Pessoa con2' where id = $1", [U.con2.id]));
+  igual(Number((await q("select private.resolver_membro('Nome Corrigido') id"))[0].id), Number(U.con2.id));
+});
+await testar("gerente não renomeia ninguém", async () => {
+  const r = await como(db, U.ger.uid, (t) => t.query("update public.membros set nome = 'Invasor' where id = $1", [U.con2.id]));
+  igual(r.affectedRows ?? 0, 0);
+});
+
 console.log(`\n${ok} ok, ${falhas} falha(s)`);
 process.exit(falhas ? 1 : 0);

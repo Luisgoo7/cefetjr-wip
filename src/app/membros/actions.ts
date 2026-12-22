@@ -18,6 +18,18 @@ export async function salvarMembro(id: number, _: Estado, f: FormData): Promise<
   return { ok: "Salvo." };
 }
 
+/** Troca o nome. O banco guarda o nome antigo como apelido, para a planilha seguir reconhecendo a pessoa. */
+export async function renomearMembro(id: number, nome: string): Promise<Estado> {
+  const novo = nome.trim().replace(/\s+/g, " ");
+  if (!novo) return { erro: "Informe o nome." };
+  const supabase = await supabaseServer();
+  const { error, count } = await supabase.from("membros").update({ nome: novo }, { count: "exact" }).eq("id", id);
+  if (error) return { erro: error.code === "23505" ? "Já existe outra pessoa com esse nome." : error.message };
+  if (!count) return { erro: "Só diretoria e cyber podem alterar membros." };
+  revalidatePath("/", "layout"); // o nome aparece em quase todas as telas
+  return { ok: "Nome alterado." };
+}
+
 export async function novoMembro(_: Estado, f: FormData): Promise<Estado> {
   const supabase = await supabaseServer();
   const nome = String(f.get("nome") ?? "").trim();

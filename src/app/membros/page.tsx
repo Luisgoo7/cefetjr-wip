@@ -5,6 +5,7 @@ import { acessoTotal, exigirEu, NOME_PAPEL, type Papel } from "@/lib/sessao";
 import { BotaoConfirmar } from "@/components/BotaoConfirmar";
 import { desligarMembro, novoMembro, salvarMembro } from "./actions";
 import { AbasMembros } from "./Abas";
+import { EditarNome } from "./EditarNome";
 
 type Membro = { id: number; nome: string; email: string | null; cargo: string | null; papel: Papel; ativo: boolean; user_id: string | null };
 const PAPEIS: Papel[] = ["diretor", "cyber", "gerente", "cs", "consultor"];
@@ -54,7 +55,7 @@ export default async function Membros({ searchParams }: { searchParams: Promise<
               {membros.map((m) => (
                 <tr key={m.id} className="border-b border-linha last:border-0 align-top">
                   <td className="p-3">
-                    <span className={`font-medium ${m.ativo ? "" : "text-grafite"}`}>{m.nome}</span>
+                    <EditarNome id={m.id} nome={m.nome} className={`font-medium ${m.ativo ? "" : "text-grafite"}`} />
                     <span className="rotulo block">{m.ativo ? m.cargo ?? "—" : "desligado(a)"}</span>
                     {m.ativo && m.id !== eu.membro_id && (m.papel !== "diretor" || eu.papel === "diretor") && (
                       <div className="mt-1.5">
